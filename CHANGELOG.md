@@ -23,6 +23,7 @@
 - Tests for the size estimate (it matches the bytes actually written) and for the limit itself.
 
 ### Fixed
+- A parent id now matches case-insensitively, like duplicate ids do (`A inv 100 .` then `b snp . a` used to fail with "unknown parent 'a'").
 - A write error (e.g. disk full) on `products.tsv`, `variants.bed`, `resolved_catalogue.tsv`, `mangle.log` or a VCF is now reported and stops the run (it was silently ignored), and file errors now name the file.
 - After a write error, mangle now stops straight away instead of finishing the contig first.
 - Slightly faster FASTA reading and lower memory use when building large variants.

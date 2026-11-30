@@ -94,7 +94,7 @@ pub fn resolve(specs: &[VarSpec], refs: &Reference, seed: u64, min_gap: usize) -
         bail!("reference has no sequences");
     }
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let index: HashMap<&str, usize> = specs.iter().enumerate().map(|(i, s)| (s.id.as_str(), i)).collect();
+    let index: HashMap<String, usize> = specs.iter().enumerate().map(|(i, s)| (s.id.to_ascii_lowercase(), i)).collect();
 
     let mut nodes: Vec<Node> = Vec::with_capacity(specs.len());
     for (i, s) in specs.iter().enumerate() {
@@ -113,7 +113,7 @@ pub fn resolve(specs: &[VarSpec], refs: &Reference, seed: u64, min_gap: usize) -
         nodes.push(Node {
             id: s.id.clone(),
             kind: s.kind,
-            parent: s.parent.as_ref().map(|p| index[p.as_str()]),
+            parent: s.parent.as_ref().map(|p| index[&p.to_ascii_lowercase()]),
             children: Vec::new(),
             copies,
             len,

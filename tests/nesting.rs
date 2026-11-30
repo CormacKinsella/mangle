@@ -229,3 +229,10 @@ fn bed_matches_plan_and_skips_inserted_children() {
     assert!(t.contains(&format!("chr1\t{}\t{}\ti\t", i.off, i.off))); // zero-length insertion
     assert!(!t.contains("\tj\t"));
 }
+
+#[test]
+fn parent_id_case_does_not_matter_when_resolving() {
+    let refs = Reference::from_pairs(&[("chr1", &"ACGT".repeat(100))]);
+    let plan = resolve(&parse_spec("A inv 100 .\nb snp . a\n").unwrap(), &refs, 1, 10).unwrap();
+    assert_eq!(plan.nodes[1].parent, Some(0));
+}

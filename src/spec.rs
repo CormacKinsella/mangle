@@ -197,13 +197,13 @@ pub fn parse_spec_warn(text: &str) -> Result<(Vec<VarSpec>, Vec<String>)> {
         out.push(VarSpec { id, kind, len, parent, copies });
     }
 
-    let kinds: HashMap<&str, Kind> = out.iter().map(|v| (v.id.as_str(), v.kind)).collect();
-    let pos: HashMap<&str, usize> = out.iter().enumerate().map(|(i, v)| (v.id.as_str(), i)).collect();
+    // ids are case-insensitive (see the duplicate check), so parents are looked up the same way
+    let pos: HashMap<String, usize> = out.iter().enumerate().map(|(i, v)| (v.id.to_ascii_lowercase(), i)).collect();
     let mut depth: Vec<usize> = vec![1; out.len()]; // top-level = 1; parents precede children, so this is final
     for (i, v) in out.iter().enumerate() {
         if let Some(p) = &v.parent {
             let pi = *pos
-                .get(p.as_str())
+                .get(&p.to_ascii_lowercase())
                 .with_context(|| format!("variant '{}': unknown parent '{p}'", v.id))?;
             if pi >= i {
                 bail!("variant '{}': parent '{p}' must be declared before it", v.id);
@@ -212,13 +212,9 @@ pub fn parse_spec_warn(text: &str) -> Result<(Vec<VarSpec>, Vec<String>)> {
             if depth[i] > crate::limits::MAX_NEST_DEPTH {
                 bail!("variant '{}': nested {} levels deep, over the limit of {}", v.id, depth[i], crate::limits::MAX_NEST_DEPTH);
             }
-            match kinds[p.as_str()] {
-                Kind::Snp | Kind::Del => bail!(
-                    "variant '{}': cannot nest inside {} '{p}'",
-                    v.id,
-                    kinds[p.as_str()].name()
-                ),
-                _ => {}
+            let pk = out[pi].kind;
+            if matches!(pk, Kind::Snp | Kind::Del) {
+                bail!("variant '{}': cannot nest inside {} '{p}'", v.id, pk.name());
             }
         }
     }
@@ -258,6 +254,9 @@ mod tests {
     #[test]
     fn rejects_bad_nesting() {
         assert!(parse_spec("a snp . .\nb inv 5 a\n").is_err());
+        // parent ids match case-insensitively, like duplicate ids
+        assert_eq!(parse_spec("A inv 100 .\nb snp . a\n").unwrap().len(), 2);
+        assert!(parse_spec("A snp . .\nb inv 5 a\n").is_err());
         assert!(parse_spec("a del 10 .\nb snp . a\n").is_err());
         assert!(parse_spec("b inv 5 a\na inv 10 .\n").is_err());
     }
