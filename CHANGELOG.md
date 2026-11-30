@@ -3,6 +3,7 @@
 ## [0.2.0] - unreleased
 
 ### Added
+- run now stops before reading or writing anything if the output directory already exists AND has files in it. Results from different runs can't get mixed without explicit override (`--allow_overwrite`). This switched off the check: files with the same names are then replaced and others are left in place.
 - A quick alphabet check on the input FASTA: the first 100 bases of each of the first 5 records are looked at, and the run stops if a given record has more than 10% non-nucleotide content.
 - `mangle.log` now also records the md5 of the input FASTA, plus `line_width`, `combined` and `outdir`, so a run can be replayed and the input checked for changes. The input md5 is computed as the file is read.
 - `--max_output_size` (default `10g`, suffixes `k/m/g`): mangle works out how large the total FASTA output will be before writing anything, and stops with a clear message if it is over the limit. It counts every sequence written, including the unchanged input (unless `--drop_input`) and the extra `combined.fa` copy from `--combined`. The estimate is printed at run time and recorded in `mangle.log`.

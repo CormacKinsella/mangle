@@ -39,6 +39,10 @@ struct Args {
     #[arg(long, value_enum, default_value_t = Mode::Cumulative)]
     mode: Mode,
 
+    /// Allow writing into an output directory that already has files in it
+    #[arg(long = "allow_overwrite", alias = "allow-overwrite")]
+    allow_overwrite: bool,
+
     /// Do not emit the input sequence, only the products
     #[arg(long = "drop_input", aliases = ["drop-input", "drop_original", "drop-original"])]
     drop_input: bool,
@@ -94,6 +98,17 @@ fn parse_line_width(s: &str) -> Result<usize, String> {
 
 fn main() -> Result<()> {
     let a = Args::parse();
+    // Refuse early (before anything is read or written) rather than mix new output with old files.
+    if !a.allow_overwrite && a.outdir.exists() {
+        let has_files = a.outdir.read_dir().with_context(|| format!("reading output directory {}", a.outdir.display()))?.next().is_some();
+        if has_files {
+            bail!(
+                "output directory '{}' already has files in it; choose another --outdir, empty it, or pass --allow_overwrite \
+                 (files with the same names are replaced, any others are left in place)",
+                a.outdir.display()
+            );
+        }
+    }
     let text = fs::read_to_string(&a.spec).with_context(|| format!("reading {}", a.spec.display()))?;
     let ext_ok = a
         .input

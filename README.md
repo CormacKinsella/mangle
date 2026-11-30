@@ -231,6 +231,9 @@ Options:
           
           [default: cumulative]
 
+      --allow_overwrite
+          Allow writing into an output directory that already has files in it
+
       --drop_input
           Do not emit the input sequence, only the products
 

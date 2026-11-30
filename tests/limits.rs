@@ -214,3 +214,32 @@ fn protein_fasta_is_refused_by_the_alphabet_sample() {
     assert!(write("rec6.fa", rec6).is_ok());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn non_empty_outdir_is_refused_unless_allowed() {
+    let dir = std::env::temp_dir().join(format!("mangle_outdir_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fa = dir.join("in.fa");
+    std::fs::write(&fa, format!(">c\n{}\n", "ACGT".repeat(500))).unwrap();
+    let spec = dir.join("s.tsv");
+    std::fs::write(&spec, "v1 inv 100 .\n").unwrap();
+    let out = dir.join("out");
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mangle"))
+            .args(["-s", spec.to_str().unwrap(), "-o", out.to_str().unwrap(), fa.to_str().unwrap()])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&[]).status.success(), "a missing outdir is fine");
+    let again = run(&[]);
+    assert!(!again.status.success());
+    assert!(String::from_utf8_lossy(&again.stderr).contains("already has files"));
+    assert!(run(&["--allow_overwrite"]).status.success());
+    assert!(run(&["--allow-overwrite"]).status.success(), "hyphen spelling works too");
+    std::fs::remove_dir_all(&out).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    assert!(run(&[]).status.success(), "an existing empty outdir is fine");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
