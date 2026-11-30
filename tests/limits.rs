@@ -190,3 +190,27 @@ fn product_numbers_are_padded_to_fit_the_run() {
     assert_eq!(names(9999, true)[0], "product_00001"); // same names with --drop_input, minus product_00000
     assert_eq!(names(3, true)[0], "product_0001");
 }
+
+#[test]
+fn protein_fasta_is_refused_by_the_alphabet_sample() {
+    let dir = std::env::temp_dir().join(format!("mangle_alphabet_test_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: String| {
+        let p = dir.join(name);
+        std::fs::write(&p, text).unwrap();
+        mangle::io::read_fasta(&p)
+    };
+    let err = write("prot.fa", ">p\nMKVLAAGIVGLLLAQPEFHTWYRSMKVLAAGIVGLLLA\n".into()).unwrap_err().to_string();
+    assert!(err.contains("record 'p'") && err.contains("not nucleotide codes"), "{err}");
+    // a protein record after good DNA records is still named
+    let mixed = ">d1\nACGTACGTAC\n>d2\nACGTACGTAC\n>bad2\nMKVLAAGIVG\n".to_string();
+    assert!(write("mixed.fa", mixed).unwrap_err().to_string().contains("record 'bad2'"));
+    // DNA in any case, IUPAC codes, U, and long N runs are all fine
+    assert!(write("dna.fa", ">d\nacgtACGTNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNRYKMSWBDHVu\n".into()).is_ok());
+    // only the first 100 bases of the first 5 records are sampled: junk later in a record or in record 6 is not looked at
+    let late = format!(">a\n{}{}\n", "A".repeat(100), "M".repeat(500));
+    assert!(write("late.fa", late).is_ok());
+    let rec6 = (1..=6).map(|i| format!(">r{i}\n{}\n", if i == 6 { "MKVLAAGIVG" } else { "ACGTACGTAC" })).collect::<String>();
+    assert!(write("rec6.fa", rec6).is_ok());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

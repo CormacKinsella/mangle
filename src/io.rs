@@ -52,6 +52,27 @@ impl<R: Read> Read for HashingReader<R> {
     }
 }
 
+/// Alphabet sanity check: the first `SAMPLE_BASES` bases of each of the first `SAMPLE_RECORDS` records are looked at, and
+/// the file is refused if more than 10% of any record's sample are not nucleotide codes (a protein or other non-DNA
+/// record).
+const SAMPLE_RECORDS: usize = 5;
+const SAMPLE_BASES: usize = 100;
+
+fn check_alphabet(path: &Path, refs: &Reference) -> Result<()> {
+    for (name, s) in refs.names.iter().zip(&refs.seqs).take(SAMPLE_RECORDS) {
+        let head = &s[..s.len().min(SAMPLE_BASES)];
+        let odd = head.iter().filter(|b| !b"ACGTUNRYKMSWBDHV".contains(&b.to_ascii_uppercase())).count();
+        if odd * 10 > head.len() {
+            bail!(
+                "{}: record '{name}': {odd} of its first {} bases are not nucleotide codes (ACGTUN + IUPAC); is this a DNA FASTA?",
+                path.display(),
+                head.len()
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn read_fasta(path: &Path) -> Result<Reference> {
     read_fasta_with_limits(path, MAX_LINE_BYTES, MAX_RECORDS)
 }
@@ -84,6 +105,9 @@ pub fn read_fasta_with_limits(path: &Path, max_line: usize, max_records: usize) 
             if refs.seqs.last().is_some_and(|q| q.is_empty()) {
                 bail!("{}: sequence '{}' is empty (a header with no sequence before the next header)", path.display(), refs.names.last().unwrap());
             }
+            if refs.names.len() == SAMPLE_RECORDS {
+                check_alphabet(path, &refs)?; // fail before reading the rest of a wrong-type file
+            }
             if refs.names.len() >= max_records {
                 bail!("{}: more than {max_records} sequences; is this a FASTA file?", path.display());
             }
@@ -106,6 +130,9 @@ pub fn read_fasta_with_limits(path: &Path, max_line: usize, max_records: usize) 
     }
     if let Some(i) = refs.seqs.iter().position(|s| s.is_empty()) {
         bail!("sequence '{}' is empty", refs.names[i]);
+    }
+    if refs.seqs.len() <= SAMPLE_RECORDS {
+        check_alphabet(path, &refs)?;
     }
     Ok(refs)
 }
