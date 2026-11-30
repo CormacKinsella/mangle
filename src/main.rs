@@ -139,6 +139,7 @@ fn main() -> Result<()> {
         writeln!(l, "mangle {} (unix time {unix})", env!("CARGO_PKG_VERSION"))?;
         writeln!(l, "command: {}", std::env::args().collect::<Vec<_>>().join(" "))?;
         writeln!(l, "input: {}", a.input.display())?;
+        writeln!(l, "input_md5: {}", refs.input_md5)?;
         writeln!(l, "spec: {}", a.spec.display())?;
         writeln!(l, "spec_md5: {:x}", md5::compute(text.as_bytes()))?;
         writeln!(l, "seed: {}", a.seed)?;
@@ -146,6 +147,9 @@ fn main() -> Result<()> {
         writeln!(l, "drop_input: {}", a.drop_input)?;
         writeln!(l, "min_gap: {}", a.min_gap)?;
         writeln!(l, "vcf: {}", a.vcf)?;
+        writeln!(l, "combined: {}", a.combined)?;
+        writeln!(l, "line_width: {}", a.line_width)?;
+        writeln!(l, "outdir: {}", a.outdir.display())?;
         writeln!(l, "max_output_size: {}", a.max_output_size)?;
         writeln!(l, "estimated_output_bytes: {est_bytes}")?;
         writeln!(l, "variants: {}", plan.nodes.len())?;

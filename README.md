@@ -121,7 +121,7 @@ Separately, single variants are limited in how much they can add to the sequence
 | `PRODUCT.fa` | always | one per product (`product_0001.fa`, ...); the unmodified input is `product_0000.fa` |
 | `products.tsv` | always | which variants each product contains: `product`, `n_variants`, `length` (bp, all contigs) and the variant list. The list is ids (`variants` column) when every product has 20 or fewer variants, otherwise row numbers of `resolved_catalogue.tsv` as ranges such as `1-57,60` (`variant_rows` column). `pixi run product_variants [outdir] [product]` expands either form to one variant per line |
 | `resolved_catalogue.tsv` | always | your variant catalogue after the RNG has acted: one row per variant with its contig, position, length, parent, and for SNPs the ref/alt bases. This is the only file listing variants inside inserted sequence (`ins_offset`) |
-| `mangle.log` | always | exact command line, parameters, warnings, md5 of the variant catalogue |
+| `mangle.log` | always | exact command line, all parameters (including defaults such as `line_width` and the output directory), warnings, md5 of the input FASTA and of the variant catalogue |
 | `variants.bed` | always | every variant that has an original-reference coordinate, 0-based; insertions are zero-length. Variants inside inserted sequence are not listed |
 | `combined.fa` | only with `--combined` | every output sequence (including `product_0000`, unless `--drop_input`) in one multi-sample FASTA |
 | `PRODUCT.vcf` | only with `--vcf` | truth VCF for each product |

@@ -11,6 +11,8 @@ use std::path::Path;
 pub struct Reference {
     pub names: Vec<String>,
     pub seqs: Vec<Vec<u8>>,
+    /// md5 of the input file's exact bytes, hashed while reading (empty if built with `from_pairs`).
+    pub input_md5: String,
 }
 
 impl Reference {
@@ -18,6 +20,7 @@ impl Reference {
         Reference {
             names: pairs.iter().map(|p| p.0.to_string()).collect(),
             seqs: pairs.iter().map(|p| p.1.as_bytes().to_vec()).collect(),
+            input_md5: String::new(),
         }
     }
 }
@@ -35,13 +38,27 @@ pub const MAX_LINE_BYTES: usize = 2_000_000_000;
 /// records would otherwise use many times its own size.
 pub const MAX_RECORDS: usize = 1_000_000;
 
+/// Passes bytes through while hashing them, so the input's md5 costs no extra pass over the file.
+struct HashingReader<R> {
+    inner: R,
+    md5: md5::Context,
+}
+
+impl<R: Read> Read for HashingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.md5.consume(&buf[..n]);
+        Ok(n)
+    }
+}
+
 pub fn read_fasta(path: &Path) -> Result<Reference> {
     read_fasta_with_limits(path, MAX_LINE_BYTES, MAX_RECORDS)
 }
 
 pub fn read_fasta_with_limits(path: &Path, max_line: usize, max_records: usize) -> Result<Reference> {
     let f = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let mut r = BufReader::with_capacity(1 << 20, f);
+    let mut r = BufReader::with_capacity(1 << 20, HashingReader { inner: f, md5: md5::Context::new() });
     let mut refs = Reference::default();
     let mut line = Vec::new();
     let mut line_no = 0usize;
@@ -83,6 +100,7 @@ pub fn read_fasta_with_limits(path: &Path, max_line: usize, max_records: usize) 
             }
         }
     }
+    refs.input_md5 = format!("{:x}", r.into_inner().md5.finalize());
     if refs.seqs.is_empty() {
         bail!("no sequences in {}", path.display());
     }
