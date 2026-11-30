@@ -19,6 +19,7 @@
 - Input FASTA lines longer than 2 GB are refused with a clear error instead of being read into memory (protects against non-FASTA files with no line breaks).
 - Input FASTA files with more than 1 million sequences are refused, and an empty record (a header with no sequence) is reported as soon as it is reached instead of after the whole file has been read.
 - A test that pins the exact output for a fixed seed, so a dependency upgrade that changes what a seed produces is caught.
+- A test that runs mangle on the `examples/` files in both modes (with `--vcf --combined`) and checks every output file byte-for-byte (by md5), so any unintended change to the output is caught. The example inputs are checked too.
 - Tests for the size estimate (it matches the bytes actually written) and for the limit itself.
 
 ### Fixed

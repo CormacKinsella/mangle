@@ -1,8 +1,8 @@
 //! Safety limits. Everything here runs before any file is written, so a refused run leaves no partial output.
 //!
 //! The output budget is computed from the plan and the list of products, not from the command line, so
-//! new ways of choosing products (`--mode all`, a haplotype count, ploidy) are covered automatically: they
-//! only change the list of products, or `haplotypes_per_product` below.
+//! new ways of choosing products are covered automatically: they only change the list of products,
+//! or `haplotypes_per_product` below.
 
 use crate::apply::contig_len;
 use crate::io::Reference;
