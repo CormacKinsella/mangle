@@ -23,6 +23,9 @@
 - Tests for the size estimate (it matches the bytes actually written) and for the limit itself.
 
 ### Fixed
+- A write error (e.g. disk full) on `products.tsv`, `variants.bed`, `resolved_catalogue.tsv`, `mangle.log` or a VCF is now reported and stops the run (it was silently ignored), and file errors now name the file.
+- After a write error, mangle now stops straight away instead of finishing the contig first.
+- Slightly faster FASTA reading and lower memory use when building large variants.
 - A variant with an absurdly large length (e.g. a deletion of 18446744073709551615 bp) now gives an error instead of crashing.
 - A FASTA file that does not start with a `>` header now says so, with the line number, instead of a vague message.
 - A very large `--min_gap` now gives the normal "could not place variant" error instead of overflowing.

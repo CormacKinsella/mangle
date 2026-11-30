@@ -22,6 +22,11 @@ impl Reference {
     }
 }
 
+/// Contig name as written in output headers: PanSN input (`sample#hap#contig`) keeps only its last field.
+pub fn contig_label(name: &str) -> &str {
+    name.rsplit('#').next().unwrap_or(name)
+}
+
 /// Longest single line accepted (decimal 2 GB). Unwrapped chromosomes are legitimate, but a file with no
 /// line breaks at all (e.g. a binary file renamed .fa) must not be read into memory as one line.
 pub const MAX_LINE_BYTES: usize = 2_000_000_000;
@@ -69,7 +74,8 @@ pub fn read_fasta_with_limits(path: &Path, max_line: usize, max_records: usize) 
             refs.seqs.push(Vec::new());
         } else if !line.is_empty() {
             match refs.seqs.last_mut() {
-                Some(s) => s.extend(line.iter().filter(|b| !b.is_ascii_whitespace())),
+                Some(s) if line.iter().any(u8::is_ascii_whitespace) => s.extend(line.iter().filter(|b| !b.is_ascii_whitespace())),
+                Some(s) => s.extend_from_slice(&line),
                 None => bail!(
                     "{}: line {line_no} is not a valid FASTA header: the file must start with '>' followed by a name, but sequence data came first. Is this a FASTA file?",
                     path.display()

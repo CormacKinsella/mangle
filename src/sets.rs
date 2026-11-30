@@ -47,8 +47,6 @@ pub fn build_sets(plan: &Plan, mode: Mode, drop_original: bool) -> Vec<OutSet> {
             }
         }
     }
-    let mut seen = std::collections::HashSet::new();
-    let sets: Vec<Vec<bool>> = sets.into_iter().filter(|a| seen.insert(a.clone())).collect();
     // Padding fits the total including `product_0000`, whether or not it is written (`--drop_input`), so the same
     // spec gives the same file names either way and a rerun overwrites instead of leaving duplicates. Min 4 digits.
     let width = (sets.iter().filter(|a| a.iter().any(|&x| x)).count() + 1).to_string().len().max(4);

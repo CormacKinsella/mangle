@@ -1,12 +1,12 @@
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use mangle::io::{FastaWriter, read_fasta};
+use mangle::io::{FastaWriter, contig_label, read_fasta};
 use mangle::limits::{self, OutputShape};
 use mangle::sets::{Mode, build_sets};
 use mangle::{apply, plan, spec, truth};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Simulate nested variation (SNPs, indels, inversions, dups, CNVs) as a family of related sequences.
 ///
@@ -72,6 +72,18 @@ fn parse_max_output(s: &str) -> Result<u64, String> {
     }
 }
 
+/// Create a buffered output file; errors name the file.
+fn create(path: &Path) -> Result<BufWriter<File>> {
+    Ok(BufWriter::new(File::create(path).with_context(|| format!("creating {}", path.display()))?))
+}
+
+/// Write one file through `f` and flush it, so a failed write (e.g. disk full) is an error rather than lost on drop.
+fn write_file(path: &Path, f: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
+    let mut w = create(path)?;
+    f(&mut w)?;
+    w.flush().with_context(|| format!("writing {}", path.display()))
+}
+
 fn main() -> Result<()> {
     let a = Args::parse();
     let text = fs::read_to_string(&a.spec).with_context(|| format!("reading {}", a.spec.display()))?;
@@ -89,7 +101,7 @@ fn main() -> Result<()> {
     }
     let refs = read_fasta(&a.input)?;
     // Output records are PanSN `sample#hap#contig`. If the input is already PanSN, keep only its contig field.
-    let labels: Vec<String> = refs.names.iter().map(|n| n.rsplit('#').next().unwrap_or(n).to_string()).collect();
+    let labels: Vec<&str> = refs.names.iter().map(|n| contig_label(n)).collect();
     {
         let mut seen = std::collections::HashSet::new();
         for (l, n) in labels.iter().zip(&refs.names) {
@@ -100,27 +112,18 @@ fn main() -> Result<()> {
     }
     let plan = plan::resolve(&specs, &refs, a.seed, a.min_gap)?;
     let sets = build_sets(&plan, a.mode, a.drop_input);
-    if sets.is_empty() {
-        bail!("nothing to output");
-    }
     // Size check before anything is written. One haplotype per product until ploidy/haplotype count exist.
     let shape = OutputShape { haplotypes_per_product: 1, combined: a.combined, line_width: a.line_width };
     let est_bytes = limits::check_output_size(&plan, &refs, &sets, &shape, a.max_output_size)?;
     fs::create_dir_all(&a.outdir)?;
 
     // The catalogue with every random choice resolved to concrete coordinates and alleles. Always written.
-    truth::write_resolved_catalogue(
-        &mut BufWriter::new(File::create(a.outdir.join("resolved_catalogue.tsv"))?),
-        &plan,
-        &refs,
-    )?;
-
-    truth::write_products(&mut BufWriter::new(File::create(a.outdir.join("products.tsv"))?), &plan, &refs, &sets)?;
-    truth::write_bed(&mut BufWriter::new(File::create(a.outdir.join("variants.bed"))?), &plan, &refs)?;
+    write_file(&a.outdir.join("resolved_catalogue.tsv"), |w| truth::write_resolved_catalogue(w, &plan, &refs))?;
+    write_file(&a.outdir.join("products.tsv"), |w| truth::write_products(w, &plan, &refs, &sets))?;
+    write_file(&a.outdir.join("variants.bed"), |w| truth::write_bed(w, &plan, &refs))?;
 
     // Run log: exact command line, parameters, and md5 of the variant catalogue for provenance.
-    {
-        let mut l = BufWriter::new(File::create(a.outdir.join("mangle.log"))?);
+    write_file(&a.outdir.join("mangle.log"), |l| {
         let unix = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -142,10 +145,11 @@ fn main() -> Result<()> {
         for w in &warnings {
             writeln!(l, "warning: {w}")?;
         }
-    }
+        Ok(())
+    })?;
 
     let mut combined = if a.combined {
-        Some(BufWriter::new(File::create(a.outdir.join("combined.fa"))?))
+        Some(create(&a.outdir.join("combined.fa"))?)
     } else {
         None
     };
@@ -159,7 +163,7 @@ fn main() -> Result<()> {
     );
     for s in &sets {
         let mut outs: Vec<Box<dyn Write + '_>> =
-            vec![Box::new(BufWriter::new(File::create(a.outdir.join(format!("{}.fa", s.name)))?))];
+            vec![Box::new(create(&a.outdir.join(format!("{}.fa", s.name)))?)];
         if let Some(c) = combined.as_mut() {
             outs.push(Box::new(c));
         }
@@ -167,25 +171,13 @@ fn main() -> Result<()> {
         for (ci, cname) in labels.iter().enumerate() {
             // PanSN naming: sample#haplotype#contig
             w.begin(&format!("{}#0#{}", s.name, cname))?;
-            let mut res: Result<()> = Ok(());
-            apply::render_contig(&plan, &refs, &s.active, ci, &mut |b| {
-                if res.is_ok() {
-                    res = w.seq(b);
-                }
-            });
-            res?;
+            apply::render_contig(&plan, &refs, &s.active, ci, &mut |b| w.seq(b))?;
             w.end()?;
         }
         w.flush()?;
         // No VCF for the unmodified input: it has no variants relative to itself.
         if a.vcf && s.active.iter().any(|&x| x) {
-            truth::write_vcf(
-                &mut BufWriter::new(File::create(a.outdir.join(format!("{}.vcf", s.name)))?),
-                &plan,
-                &refs,
-                &s.active,
-                &s.name,
-            )?;
+            write_file(&a.outdir.join(format!("{}.vcf", s.name)), |w| truth::write_vcf(w, &plan, &refs, &s.active, &s.name))?;
         }
         eprintln!("  {}", s.name);
     }

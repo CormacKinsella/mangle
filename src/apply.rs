@@ -13,17 +13,15 @@
 use crate::io::Reference;
 use crate::plan::{Plan, Src};
 use crate::spec::Kind;
+use anyhow::Result;
+use std::borrow::Cow;
 
 pub fn complement(b: u8) -> u8 {
-    match b {
+    let c = match b.to_ascii_uppercase() {
         b'A' => b'T',
         b'C' => b'G',
         b'G' => b'C',
         b'T' | b'U' => b'A',
-        b'a' => b't',
-        b'c' => b'g',
-        b'g' => b'c',
-        b't' | b'u' => b'a',
         b'R' => b'Y',
         b'Y' => b'R',
         b'K' => b'M',
@@ -32,16 +30,9 @@ pub fn complement(b: u8) -> u8 {
         b'V' => b'B',
         b'D' => b'H',
         b'H' => b'D',
-        b'r' => b'y',
-        b'y' => b'r',
-        b'k' => b'm',
-        b'm' => b'k',
-        b'b' => b'v',
-        b'v' => b'b',
-        b'd' => b'h',
-        b'h' => b'd',
         other => other, // N, S, W and anything unknown are self-complementary / left as-is
-    }
+    };
+    if b.is_ascii_lowercase() { c.to_ascii_lowercase() } else { c }
 }
 
 pub fn revcomp(s: &[u8]) -> Vec<u8> {
@@ -60,10 +51,16 @@ pub fn realise(plan: &Plan, refs: &Reference, active: &[bool], n: usize) -> Vec<
     let node = &plan.nodes[n];
     let f = frame(plan, refs, n);
 
+    // Snp and Del never have children and ignore their region, so skip building it
+    match node.kind {
+        Kind::Snp => return vec![node.alt],
+        Kind::Del => return Vec::new(),
+        _ => {}
+    }
     let mut kids: Vec<usize> = node.children.iter().copied().filter(|&c| active[c]).collect();
     kids.sort_by_key(|&c| (plan.nodes[c].off, plan.nodes[c].span()));
-    let inner: Vec<u8> = if kids.is_empty() {
-        f.to_vec()
+    let inner: Cow<[u8]> = if kids.is_empty() {
+        Cow::Borrowed(f)
     } else {
         let mut v = Vec::with_capacity(f.len());
         let mut cur = 0;
@@ -74,13 +71,12 @@ pub fn realise(plan: &Plan, refs: &Reference, active: &[bool], n: usize) -> Vec<
             cur = ch.off + ch.span();
         }
         v.extend_from_slice(&f[cur..]);
-        v
+        Cow::Owned(v)
     };
 
     match node.kind {
-        Kind::Snp => vec![node.alt],
-        Kind::Del => Vec::new(),
-        Kind::Ins => inner,
+        Kind::Snp | Kind::Del => unreachable!("returned above"),
+        Kind::Ins => inner.into_owned(),
         Kind::Inv => revcomp(&inner),
         Kind::Dup | Kind::Cnv => {
             let mut out = Vec::with_capacity(f.len() * node.copies);
@@ -120,7 +116,7 @@ pub fn contig_len(plan: &Plan, refs: &Reference, active: &[bool], contig: usize)
 }
 
 /// Stream one contig of the output defined by `active`, without materialising the whole contig.
-pub fn render_contig(plan: &Plan, refs: &Reference, active: &[bool], contig: usize, emit: &mut dyn FnMut(&[u8])) {
+pub fn render_contig(plan: &Plan, refs: &Reference, active: &[bool], contig: usize, emit: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
     let seq = &refs.seqs[contig];
     let mut top: Vec<usize> = (0..plan.nodes.len())
         .filter(|&i| active[i] && plan.nodes[i].parent.is_none() && plan.nodes[i].contig == contig)
@@ -129,15 +125,19 @@ pub fn render_contig(plan: &Plan, refs: &Reference, active: &[bool], contig: usi
     let mut cur = 0;
     for i in top {
         let n = &plan.nodes[i];
-        emit(&seq[cur..n.off]);
-        emit(&realise(plan, refs, active, i));
+        emit(&seq[cur..n.off])?;
+        emit(&realise(plan, refs, active, i))?;
         cur = n.off + n.span();
     }
-    emit(&seq[cur..]);
+    emit(&seq[cur..])
 }
 
 pub fn render_contig_vec(plan: &Plan, refs: &Reference, active: &[bool], contig: usize) -> Vec<u8> {
     let mut v = Vec::new();
-    render_contig(plan, refs, active, contig, &mut |b| v.extend_from_slice(b));
+    render_contig(plan, refs, active, contig, &mut |b| {
+        v.extend_from_slice(b);
+        Ok(())
+    })
+    .expect("writing to a Vec cannot fail");
     v
 }

@@ -37,6 +37,15 @@ impl Kind {
         })
     }
 
+    /// Total copy number: dup is always 2, cnv uses `copies` (default 3), everything else is 1.
+    pub fn copies(self, copies: Option<usize>) -> usize {
+        match self {
+            Kind::Dup => 2,
+            Kind::Cnv => copies.unwrap_or(3),
+            _ => 1,
+        }
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Kind::Snp => "snp",

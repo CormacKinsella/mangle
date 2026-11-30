@@ -5,7 +5,7 @@
 //! or `haplotypes_per_product` below.
 
 use crate::apply::contig_len;
-use crate::io::Reference;
+use crate::io::{Reference, contig_label};
 use crate::plan::Plan;
 use crate::sets::OutSet;
 use crate::spec::Kind;
@@ -35,11 +35,7 @@ pub fn variant_growth(kind: Kind, len: usize, copies: usize) -> u64 {
 /// Reject a variant that is too big. `max_len` is the largest length it can take (the top of a range), so the
 /// result never depends on the seed. `copies` is as given in the catalogue (`None` = default).
 pub fn check_variant(kind: Kind, max_len: usize, copies: Option<usize>) -> Result<()> {
-    let copies = match kind {
-        Kind::Dup => 2,
-        Kind::Cnv => copies.unwrap_or(3),
-        _ => 1,
-    };
+    let copies = kind.copies(copies);
     if kind == Kind::Cnv && copies > MAX_CNV_COPIES {
         bail!("cnv copies must be <= {MAX_CNV_COPIES} (got {copies})");
     }
@@ -73,7 +69,7 @@ pub fn estimate_output_bytes(plan: &Plan, refs: &Reference, sets: &[OutSet], sha
     for s in sets {
         let mut per_haplotype: u64 = 0;
         for (c, name) in refs.names.iter().enumerate() {
-            let contig = name.rsplit('#').next().unwrap_or(name);
+            let contig = contig_label(name);
             let len = contig_len(plan, refs, &s.active, c) as u64;
             let header = (s.name.len() + contig.len() + 5) as u64; // '>' + name + '#0#' + contig + '\n'
             per_haplotype = per_haplotype.saturating_add(header).saturating_add(len).saturating_add(len.div_ceil(width));

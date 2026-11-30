@@ -104,11 +104,7 @@ pub fn resolve(specs: &[VarSpec], refs: &Reference, seed: u64, min_gap: usize) -
             (_, Len::Range(a, b)) => rng.gen_range(*a..=*b),
             (_, Len::Unspecified) => bail!("variant '{}' needs a length", s.id),
         };
-        let copies = match s.kind {
-            Kind::Dup => 2,
-            Kind::Cnv => s.copies.unwrap_or(3),
-            _ => 1,
-        };
+        let copies = s.kind.copies(s.copies);
         let gen_seq: Vec<u8> = if s.kind == Kind::Ins {
             (0..len).map(|_| b"ACGT"[rng.gen_range(0..4)]).collect()
         } else {
@@ -212,7 +208,7 @@ fn place_top(
     )
 }
 
-fn place_children(nodes: &mut Vec<Node>, p: usize, refs: &Reference, rng: &mut ChaCha8Rng) -> Result<()> {
+fn place_children(nodes: &mut [Node], p: usize, refs: &Reference, rng: &mut ChaCha8Rng) -> Result<()> {
     let kids = nodes[p].children.clone();
     if kids.is_empty() {
         return Ok(());
@@ -235,13 +231,13 @@ fn place_children(nodes: &mut Vec<Node>, p: usize, refs: &Reference, rng: &mut C
     order.shuffle(rng);
     let mut cuts: Vec<usize> = (0..order.len()).map(|_| rng.gen_range(0..=leftover)).collect();
     cuts.sort_unstable();
+    // the parent is not modified below, so read what the children need from it once
+    let (psrc, pkind, pref, pgen, pcontig) = (nodes[p].src, nodes[p].kind, nodes[p].ref_pos, nodes[p].gen_off, nodes[p].contig);
     let mut used = 0;
     for (&k, cut) in order.iter().zip(cuts) {
         let off = cut + used;
         used += nodes[k].span();
 
-        let (psrc, pkind, pref, pgen, pcontig) =
-            (nodes[p].src, nodes[p].kind, nodes[p].ref_pos, nodes[p].gen_off, nodes[p].contig);
         let (ref_pos, gen_off) = if pkind == Kind::Ins {
             (pref, Some(off))
         } else if let Some(g) = pgen {
