@@ -251,9 +251,9 @@ Options:
           [default: 10g]
 
       --line_width <LINE_WIDTH>
-          FASTA line width
+          FASTA line width (60-80)
           
-          [default: 80]
+          [default: 70]
 
   -h, --help
           Print help (see a summary with '-h')

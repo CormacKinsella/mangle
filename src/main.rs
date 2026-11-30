@@ -59,8 +59,8 @@ struct Args {
     #[arg(long = "max_output_size", alias = "max-output-size", default_value = "10g", value_parser = parse_max_output)]
     max_output_size: u64,
 
-    /// FASTA line width
-    #[arg(long = "line_width", alias = "line-width", default_value_t = 80)]
+    /// FASTA line width (60-80)
+    #[arg(long = "line_width", alias = "line-width", default_value_t = 70, value_parser = parse_line_width)]
     line_width: usize,
 }
 
@@ -82,6 +82,14 @@ fn write_file(path: &Path, f: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -
     let mut w = create(path)?;
     f(&mut w)?;
     w.flush().with_context(|| format!("writing {}", path.display()))
+}
+
+fn parse_line_width(s: &str) -> Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if (60..=80).contains(&n) => Ok(n),
+        Ok(n) => Err(format!("{n} is not accepted; line width must be between 60 and 80")),
+        Err(_) => Err(format!("'{s}' is not a number; line width must be between 60 and 80")),
+    }
 }
 
 fn main() -> Result<()> {
