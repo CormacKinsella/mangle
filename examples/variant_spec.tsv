@@ -1,4 +1,4 @@
-id	type	length	parent
+id	type	length	parent 	copies
 var1	inv	1000	.
 var2	del	400	var1
 var3	dup	100	var1

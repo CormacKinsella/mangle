@@ -62,16 +62,16 @@ pixi run plotspecific <a.fa> <b.fa> <out.svg> [window]
 
 ## Variant catalogue
 
-A `TSV` file describing the variants to simulate, one variant per line. The header line is optional, and `# comment lines` are ignored.
+A `TSV` file describing the variants to simulate, one variant per line. The header line is optional. A `#` starts a comment that runs to the end of the line (whole-line or after a variant), and is ignored.
 
-Column headers: `id type length parent [copies]`
+Column headers: `id type length parent copies`. If the first line is a header it must read exactly like this, though copies is optional.
 
 | column | meaning |
 |---|---|
-| `id` | Unique variant/product sequence identifier (`[A-Za-z0-9_.-]`, cannot be `original` or `combined`; `var1` and `Var1` are duplicates) |
+| `id` | Unique variant/product sequence identifier (`[A-Za-z0-9_.-]`, cannot be `original`, `combined`, `.`, `-`, `0` or `none` (any case); `var1` and `Var1` are duplicates) |
 | `type` | Variant type (`snp` `ins` `del` `inv` `dup` `cnv`, long names like `inversion` work, and `snv` for `snp`) |
 | `length` | Variant length (exact or a range: `500`, `200-400`/`200..400`, suffixes `k/m/g`) |
-| `parent` | id of an enclosing variant (case ignored), or `.`, `-`, `0`, `none` for top-level. Parents must be declared first; `snp` and `del` cannot be parents |
+| `parent` | id of an enclosing variant (case ignored), or `.`, `-`, `0`, `none` (any case) for top-level. Parents must be declared first; `snp` and `del` cannot be parents |
 | `copies` | total copy number of the region, applies to `cnv` only (default 3, minimum 2, maximum 500), `dup` is always 2 |
 
 What each type does: `snp` substitutes one base; `ins` inserts a random `ACGT` sequence of the given length; `del` removes

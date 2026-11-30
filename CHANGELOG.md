@@ -23,6 +23,9 @@
 - Tests for the size estimate (it matches the bytes actually written) and for the limit itself.
 
 ### Fixed
+- Comments in the catalogue can now follow a variant on the same line (`a inv 100 .  # note`). Before, only whole-line comments worked and an inline one gave a confusing "bad copies" error.
+- The catalogue header line is now recognised only when it is exactly `id type length parent` (with `copies` optional). Before, any first line starting with `id` or with `type` in the second column was silently dropped, so a variant called `id` vanished. A first line that is not that header is read as a variant; a misspelt header or one repeated mid-file now gives an error with its line number. `identity` and `nest` are no longer accepted as column names.
+- `.`, `-`, `0` and `none` (any case) can no longer be used as variant ids, since in the parent column they mean "no parent" and the variant could never be nested under.
 - `--line_width` now accepts only 60 to 80 and says so otherwise (`0` used to be silently treated as `1`, giving one base per line). The default is now 70, matching NCBI style.
 - A parent id now matches case-insensitively, like duplicate ids do (`A inv 100 .` then `b snp . a` used to fail with "unknown parent 'a'").
 - A write error (e.g. disk full) on `products.tsv`, `variants.bed`, `resolved_catalogue.tsv`, `mangle.log` or a VCF is now reported and stops the run (it was silently ignored), and file errors now name the file.

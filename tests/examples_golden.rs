@@ -61,7 +61,7 @@ fn examples_single_output_is_byte_identical() {
 
 const INPUTS: &[&str] = &[
     "input.fasta 4a3d92312afbdaae3b031de493f4fdae",
-    "variant_spec.tsv b05ee08118b4d9107465d793c362edb8",
+    "variant_spec.tsv bcef94a9dbd028453c3dce64f960d5b2",
 ];
 const CUMULATIVE: &[&str] = &[
     "combined.fa 9fc24a07c077b0472fe1b7e84045b495",

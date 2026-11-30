@@ -1,6 +1,6 @@
 //! Variant-catalogue parsing.
 //!
-//! Format: whitespace/tab separated, one variant per line, `#` comments, optional header.
+//! Format: whitespace/tab separated, one variant per line, `#` comments (whole line or after the data), optional header (`id type length parent [copies]`).
 //!
 //! ```text
 //! id    type       length   parent  [copies]
@@ -106,6 +106,17 @@ fn parse_len(s: &str) -> Result<Len> {
     }
 }
 
+/// Header line: the first four are required, `copies` is optional.
+const HEADER: [&str; 5] = ["id", "type", "length", "parent", "copies"];
+
+/// Parent-column values meaning "top-level", so they can't be variant ids.
+const NO_PARENT: [&str; 4] = [".", "-", "0", "none"];
+
+/// True for a value meaning "top-level" (case ignored, so `None` counts).
+fn is_no_parent(s: &str) -> bool {
+    NO_PARENT.iter().any(|n| n.eq_ignore_ascii_case(s))
+}
+
 /// Parse, discarding warnings (see [`parse_spec_warn`]).
 pub fn parse_spec(text: &str) -> Result<Vec<VarSpec>> {
     Ok(parse_spec_warn(text)?.0)
@@ -118,15 +129,18 @@ pub fn parse_spec_warn(text: &str) -> Result<(Vec<VarSpec>, Vec<String>)> {
     let mut seen_row = false;
     let mut ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (ln, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        // everything from a `#` onwards is a comment (ids and numbers never contain one)
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
             continue;
         }
         let f: Vec<&str> = line.split_whitespace().collect();
         if !seen_row {
             seen_row = true;
-            if f[0].eq_ignore_ascii_case("id") || f[0].eq_ignore_ascii_case("identity") || f.get(1).is_some_and(|t| t.eq_ignore_ascii_case("type")) {
-                continue; // header
+            // a header must be exactly `id type length parent` (+ optional `copies`); anything else is data
+            let lower: Vec<String> = f.iter().map(|c| c.to_ascii_lowercase()).collect();
+            if lower == HEADER[..4] || lower == HEADER {
+                continue;
             }
         }
         let at = || format!("spec line {}", ln + 1);
@@ -134,6 +148,9 @@ pub fn parse_spec_warn(text: &str) -> Result<(Vec<VarSpec>, Vec<String>)> {
             bail!("{}: need at least id, type, length", at());
         }
         let id = f[0].to_string();
+        if is_no_parent(&id) {
+            bail!("{}: '{id}' cannot be an id, as it means \"no parent\" in the parent column", at());
+        }
         if !id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
@@ -149,10 +166,18 @@ pub fn parse_spec_warn(text: &str) -> Result<(Vec<VarSpec>, Vec<String>)> {
         if !ids.insert(id.to_ascii_lowercase()) {
             bail!("{}: duplicate id '{id}' (ids differing only by case count as duplicates)", at());
         }
-        let kind = Kind::parse(f[1]).with_context(|| format!("{}: unknown type '{}'", at(), f[1]))?;
+        let kind = Kind::parse(f[1]).with_context(|| {
+            let hint = if f[1].eq_ignore_ascii_case("type") {
+                format!(" (if this is a header line it must read exactly `{}`, with `copies` optional, and be the first line)", HEADER[..4].join(" "))
+            } else {
+                String::new()
+            };
+            format!("{}: unknown type '{}'{hint}", at(), f[1])
+        })?;
         let mut len = parse_len(f[2]).with_context(at)?;
         let parent = match f.get(3).copied() {
-            None | Some(".") | Some("-") | Some("0") | Some("none") => None,
+            None => None,
+            Some(p) if is_no_parent(p) => None,
             Some(p) => Some(p.to_string()),
         };
         let mut copies = match f.get(4).copied() {
@@ -230,10 +255,49 @@ mod tests {
 
     #[test]
     fn parses_user_example() {
-        let s = parse_spec("identity type length nest\nvar1 inversion 10 0\nvar2 snp length var1\n").unwrap();
+        let s = parse_spec("id type length parent\nvar1 inversion 10 0\nvar2 snp length var1\n").unwrap();
         assert_eq!(s.len(), 2);
         assert_eq!(s[1].parent.as_deref(), Some("var1"));
         assert_eq!(s[1].len, Len::Unspecified);
+    }
+
+    #[test]
+    fn header_must_be_exact_otherwise_it_is_data() {
+        // exact header, 4 or 5 columns, any case
+        assert_eq!(parse_spec("id type length parent\na inv 10 .\n").unwrap().len(), 1);
+        assert_eq!(parse_spec("ID Type Length Parent Copies\na inv 10 .\n").unwrap().len(), 1);
+        // no header at all, and a first row whose id happens to be "id"
+        assert_eq!(parse_spec("id snp . .\nb inv 10 .\n").unwrap()[0].id, "id");
+        // near-miss headers are data, so they fail with a line number
+        for bad in ["id type length\na inv 10 .\n", "id typ length parent\na inv 10 .\n", "identity type length nest\na inv 10 .\n"] {
+            let e = format!("{:#}", parse_spec(bad).unwrap_err());
+            assert!(e.contains("line 1") && e.contains("unknown type"), "{e}");
+        }
+        let e = format!("{:#}", parse_spec("id type length\na inv 10 .\n").unwrap_err());
+        assert!(e.contains("must read exactly"), "{e}");
+        // a header repeated mid-file is an error that names its line
+        let e = format!("{:#}", parse_spec("a inv 10 .\nid type length parent\n").unwrap_err());
+        assert!(e.contains("line 2") && e.contains("unknown type 'type'"), "{e}");
+    }
+
+    #[test]
+    fn comments_run_from_hash_to_end_of_line() {
+        let s = parse_spec("# whole line\nid type length parent # header\na inv 100 . # note\n  b snp . a#tight\n#a\n").unwrap();
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[1].parent.as_deref(), Some("a"));
+        // line numbers still count comment lines
+        let e = format!("{:#}", parse_spec("# c\na bad 10 . # x\n").unwrap_err());
+        assert!(e.contains("line 2"), "{e}");
+    }
+
+    #[test]
+    fn ids_that_mean_top_level_are_rejected() {
+        for id in [".", "-", "0", "none", "None", "NONE"] {
+            let e = format!("{:#}", parse_spec(&format!("{id} inv 10 .\n")).unwrap_err());
+            assert!(e.contains("cannot be an id") && e.contains("line 1"), "{e}");
+        }
+        // the parent column is read the same way
+        assert_eq!(parse_spec("a inv 10 .\nb inv 10 NONE\n").unwrap()[1].parent, None);
     }
 
     #[test]
