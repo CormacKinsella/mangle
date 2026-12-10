@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
 /// Whole reference held in memory (case preserved). Outputs are streamed, so peak memory is
@@ -135,6 +135,43 @@ pub fn read_fasta_with_limits(path: &Path, max_line: usize, max_records: usize) 
         check_alphabet(path, &refs)?;
     }
     Ok(refs)
+}
+
+/// An output file that is either plain or BGZF-compressed (`--zip`). BGZF is gzip-compatible, so
+/// Cactus reads it as gzip while pggb/samtools can index it. Call `finish` to write the BGZF end marker.
+pub enum Out {
+    Plain(BufWriter<File>),
+    Bgzf(noodles_bgzf::io::Writer<BufWriter<File>>),
+}
+
+impl Out {
+    pub fn create(path: &Path, zip: bool) -> Result<Out> {
+        let f = BufWriter::new(File::create(path).with_context(|| format!("creating {}", path.display()))?);
+        Ok(if zip { Out::Bgzf(noodles_bgzf::io::Writer::new(f)) } else { Out::Plain(f) })
+    }
+
+    pub fn finish(self) -> Result<()> {
+        match self {
+            Out::Plain(mut w) => w.flush()?,
+            Out::Bgzf(w) => w.finish()?.flush()?,
+        }
+        Ok(())
+    }
+}
+
+impl Write for Out {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Out::Plain(w) => w.write(b),
+            Out::Bgzf(w) => w.write(b),
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Out::Plain(w) => w.flush(),
+            Out::Bgzf(w) => w.flush(),
+        }
+    }
 }
 
 /// Writes wrapped FASTA to several sinks at once (per-sample file + optional combined file).

@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use mangle::io::{FastaWriter, contig_label, read_fasta};
+use mangle::io::{FastaWriter, Out, contig_label, read_fasta};
 use mangle::limits::{self, OutputShape};
 use mangle::sets::{Mode, build_sets};
 use mangle::{apply, plan, spec, truth};
@@ -51,9 +51,17 @@ struct Args {
     #[arg(long)]
     vcf: bool,
 
-    /// Also write every output into one multi-sample FASTA (combined.fa), e.g. for PGGB
+    /// Write every output into one multi-sample FASTA (pggb.fa) for pggb, instead of per-product FASTAs (unless --cactus is also given)
     #[arg(long)]
-    combined: bool,
+    pggb: bool,
+
+    /// Also write a Minigraph-Cactus (v4) seqfile (cactus_seqfile.txt, absolute paths) and print the cactus-pangenome command
+    #[arg(long)]
+    cactus: bool,
+
+    /// BGZF-compress (.gz) every FASTA written (products and pggb.fa)
+    #[arg(long)]
+    zip: bool,
 
     /// Minimum distance between top-level variants (bp)
     #[arg(long = "min_gap", alias = "min-gap", default_value_t = 10)]
@@ -136,9 +144,31 @@ fn main() -> Result<()> {
     let plan = plan::resolve(&specs, &refs, a.seed, a.min_gap)?;
     let sets = build_sets(&plan, a.mode, a.drop_input);
     // Size check before anything is written. One haplotype per product until ploidy/haplotype count exist.
-    let shape = OutputShape { haplotypes_per_product: 1, combined: a.combined, line_width: a.line_width };
+    // Per-product FASTAs: always, except for pggb alone (it only needs pggb.fa). Cactus needs them.
+    let products = !a.pggb || a.cactus;
+    let shape = OutputShape { haplotypes_per_product: 1, products, pggb: a.pggb, line_width: a.line_width };
     let est_bytes = limits::check_output_size(&plan, &refs, &sets, &shape, a.max_output_size)?;
     fs::create_dir_all(&a.outdir)?;
+    let product_ext = if a.zip { "fa.gz" } else { "fa" };
+    let pggb_file = if a.zip { "pggb.fa.gz" } else { "pggb.fa" };
+    let abs_out = fs::canonicalize(&a.outdir).with_context(|| format!("resolving {}", a.outdir.display()))?;
+    let cactus_cmd = a.cactus.then(|| {
+        // The reference is the unmodified input when it is written, else the first product.
+        let reference = sets[0].name.as_str();
+        format!(
+            "# Minigraph-Cactus command, valid for cactus version 4 (PanSN seqfile: SAMPLE<TAB>FASTA; not run by mangle)\n\
+             cactus-pangenome <jobStore> {sf} --outDir <outDir> --outName <outName> --reference {reference}",
+            sf = abs_out.join("cactus_seqfile.txt").display(),
+        )
+    });
+    let pggb_cmd = a.pggb.then(|| {
+        format!(
+            "# pggb command (not run by mangle; tune -p/-s/-t for your data)\n\
+             pggb -i {} -o <outDir> -n {}",
+            abs_out.join(pggb_file).display(),
+            sets.len()
+        )
+    });
 
     // The catalogue with every random choice resolved to concrete coordinates and alleles. Always written.
     write_file(&a.outdir.join("resolved_catalogue.tsv"), |w| truth::write_resolved_catalogue(w, &plan, &refs))?;
@@ -162,7 +192,9 @@ fn main() -> Result<()> {
         writeln!(l, "drop_input: {}", a.drop_input)?;
         writeln!(l, "min_gap: {}", a.min_gap)?;
         writeln!(l, "vcf: {}", a.vcf)?;
-        writeln!(l, "combined: {}", a.combined)?;
+        writeln!(l, "pggb: {}", a.pggb)?;
+        writeln!(l, "cactus: {}", a.cactus)?;
+        writeln!(l, "zip: {}", a.zip)?;
         writeln!(l, "line_width: {}", a.line_width)?;
         writeln!(l, "outdir: {}", a.outdir.display())?;
         writeln!(l, "max_output_size: {}", a.max_output_size)?;
@@ -172,14 +204,22 @@ fn main() -> Result<()> {
         for w in &warnings {
             writeln!(l, "warning: {w}")?;
         }
+        for c in [&cactus_cmd, &pggb_cmd].into_iter().flatten() {
+            writeln!(l, "{c}")?;
+        }
         Ok(())
     })?;
+    if a.cactus {
+        // Haploid products only for now, so one line per product: PanSN sample name (bare name = haplotype 0), tab, FASTA.
+        write_file(&abs_out.join("cactus_seqfile.txt"), |w| {
+            for s in &sets {
+                writeln!(w, "{}\t{}", s.name, abs_out.join(format!("{}.{product_ext}", s.name)).display())?;
+            }
+            Ok(())
+        })?;
+    }
 
-    let mut combined = if a.combined {
-        Some(create(&a.outdir.join("combined.fa"))?)
-    } else {
-        None
-    };
+    let mut pggb_out = if a.pggb { Some(Out::create(&a.outdir.join(pggb_file), a.zip)?) } else { None };
 
     eprintln!(
         "seed {} | {} variants | {} output sequences | ~{}",
@@ -189,9 +229,13 @@ fn main() -> Result<()> {
         limits::human(est_bytes)
     );
     for s in &sets {
-        let mut outs: Vec<Box<dyn Write + '_>> =
-            vec![Box::new(create(&a.outdir.join(format!("{}.fa", s.name)))?)];
-        if let Some(c) = combined.as_mut() {
+        let mut product_out =
+            if products { Some(Out::create(&a.outdir.join(format!("{}.{product_ext}", s.name)), a.zip)?) } else { None };
+        let mut outs: Vec<Box<dyn Write + '_>> = Vec::new();
+        if let Some(p) = product_out.as_mut() {
+            outs.push(Box::new(p));
+        }
+        if let Some(c) = pggb_out.as_mut() {
             outs.push(Box::new(c));
         }
         let mut w = FastaWriter::new(outs, a.line_width);
@@ -202,14 +246,21 @@ fn main() -> Result<()> {
             w.end()?;
         }
         w.flush()?;
+        drop(w);
+        if let Some(p) = product_out {
+            p.finish()?;
+        }
         // No VCF for the unmodified input: it has no variants relative to itself.
         if a.vcf && s.active.iter().any(|&x| x) {
             write_file(&a.outdir.join(format!("{}.vcf", s.name)), |w| truth::write_vcf(w, &plan, &refs, &s.active, &s.name))?;
         }
         eprintln!("  {}", s.name);
     }
-    if let Some(c) = combined.as_mut() {
-        c.flush()?;
+    if let Some(c) = pggb_out {
+        c.finish()?;
+    }
+    for c in [&cactus_cmd, &pggb_cmd].into_iter().flatten() {
+        eprintln!("\n{c}");
     }
     Ok(())
 }

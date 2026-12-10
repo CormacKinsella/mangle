@@ -21,8 +21,8 @@ const SPEC: &str = "id type length parent copies\n\
     c ins 25 .\n c1 inv 10 c\n c2 snp . c\n\
     d dup 40 .\n e del 20 .\n";
 
-fn shape(h: usize, combined: bool) -> OutputShape {
-    OutputShape { haplotypes_per_product: h, combined, line_width: 80 }
+fn shape(h: usize, pggb: bool) -> OutputShape {
+    OutputShape { haplotypes_per_product: h, products: true, pggb, line_width: 80 }
 }
 
 #[test]
@@ -60,13 +60,13 @@ fn estimate_equals_bytes_actually_written() {
             }
             written += buf.len() as u64;
         }
-        let sh = OutputShape { haplotypes_per_product: 1, combined: false, line_width: width };
+        let sh = OutputShape { haplotypes_per_product: 1, products: true, pggb: false, line_width: width };
         assert_eq!(estimate_output_bytes(&plan, &refs, &sets, &sh), written, "width {width}");
     }
 }
 
 #[test]
-fn drop_input_haplotypes_and_combined_change_the_estimate() {
+fn drop_input_haplotypes_and_pggb_change_the_estimate() {
     let refs = random_ref(3000, 9);
     let plan = resolve(&parse_spec(SPEC).unwrap(), &refs, 9, 10).unwrap();
     let with = build_sets(&plan, Mode::Single, false);
@@ -75,6 +75,8 @@ fn drop_input_haplotypes_and_combined_change_the_estimate() {
     assert!(e_with > e_without, "the unchanged input is counted unless dropped");
     assert_eq!(estimate_output_bytes(&plan, &refs, &with, &shape(3, false)), 3 * e_with);
     assert_eq!(estimate_output_bytes(&plan, &refs, &with, &shape(1, true)), 2 * e_with);
+    let pggb_only = OutputShape { products: false, ..shape(1, true) };
+    assert_eq!(estimate_output_bytes(&plan, &refs, &with, &pggb_only), e_with, "--pggb alone writes one copy");
 }
 
 #[test]

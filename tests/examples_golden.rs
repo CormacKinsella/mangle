@@ -1,4 +1,4 @@
-//! Byte-level check of every file mangle writes for `examples/`, in both modes with `--vcf --combined`.
+//! Byte-level check of every file mangle writes for `examples/`, in both modes (a `--vcf` run plus the `pggb.fa` of a `--pggb` run).
 //! Each output file is pinned by name and md5 (mangle.log is skipped: it holds a timestamp). The example
 //! inputs are pinned too, so a failure is clearly either "inputs edited" or "output changed".
 //! If a change to the output is intended, replace the lists below with the "actual" listing the failure prints.
@@ -19,12 +19,15 @@ fn listing(dir: &Path) -> Vec<String> {
     names.iter().map(|n| format!("{n} {}", md5_hex(&dir.join(n)))).collect()
 }
 
-fn run_mode(mode: &str) -> Vec<String> {
+/// Runs mangle with `extra` flags and returns the listing of what it wrote.
+fn run_with(mode: &str, extra: &[&str]) -> Vec<String> {
     let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
     let out = std::env::temp_dir().join(format!("mangle_examples_golden_{}_{mode}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     let run = Command::new(env!("CARGO_BIN_EXE_mangle"))
-        .args(["--seed", "42", "--vcf", "--combined", "--mode", mode, "-o"])
+        .args(["--seed", "42", "--mode", mode])
+        .args(extra)
+        .arg("-o")
         .arg(&out)
         .arg("-s")
         .arg(ex.join("variant_spec.tsv"))
@@ -34,6 +37,16 @@ fn run_mode(mode: &str) -> Vec<String> {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let got = listing(&out);
     std::fs::remove_dir_all(&out).unwrap();
+    got
+}
+
+/// Normal run (with VCFs) plus the `pggb.fa` of a `--pggb` run, which must not write per-product FASTAs.
+fn run_mode(mode: &str) -> Vec<String> {
+    let mut got = run_with(mode, &["--vcf"]);
+    let pggb = run_with(mode, &["--pggb"]);
+    assert!(pggb.iter().all(|l| !l.starts_with("product_")), "--pggb alone wrote products: {pggb:?}");
+    got.extend(pggb.into_iter().filter(|l| l.starts_with("pggb.fa ")));
+    got.sort();
     got
 }
 
@@ -64,7 +77,7 @@ const INPUTS: &[&str] = &[
     "variant_spec.tsv bcef94a9dbd028453c3dce64f960d5b2",
 ];
 const CUMULATIVE: &[&str] = &[
-    "combined.fa 9fc24a07c077b0472fe1b7e84045b495",
+    "pggb.fa 9fc24a07c077b0472fe1b7e84045b495",
     "product_0000.fa 99148d1c661f9394ee201568dbd08c74",
     "product_0001.fa 9f38764a59f3aca218ad57b61d7bb53d",
     "product_0001.vcf 88fe799b4b8d10af0cbf8d7042e88c32",
@@ -85,7 +98,7 @@ const CUMULATIVE: &[&str] = &[
     "variants.bed a31287fab0ac5774127750c475048fbe",
 ];
 const SINGLE: &[&str] = &[
-    "combined.fa 692349847fa3cee987a69916b2b1c6bf",
+    "pggb.fa 692349847fa3cee987a69916b2b1c6bf",
     "product_0000.fa 99148d1c661f9394ee201568dbd08c74",
     "product_0001.fa 9f38764a59f3aca218ad57b61d7bb53d",
     "product_0001.vcf 88fe799b4b8d10af0cbf8d7042e88c32",

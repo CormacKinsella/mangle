@@ -3,13 +3,16 @@
 ## [0.2.0] - unreleased
 
 ### Added
+- `--cactus` writes `cactus_seqfile.txt` (Minigraph-Cactus v4 seqfile, absolute paths to the product FASTAs). It also prints and logs in the matching `cactus-pangenome` command.
+- `--combined` is renamed `--pggb` and its file is now `pggb.fa` (was `all.fa`, then `combined.fa`). `combined` stays a reserved variant id.
+- `--pggb` also prints and logs a `pggb` command for `pggb.fa`. On its own it writes only `pggb.fa`, not the per-product FASTAs (they are still written when `--cactus` is also given), so the output is no longer doubled.
+- `--zip` compresses every FASTA written (BGZF, gzip-compatible).
 - run now stops before reading or writing anything if the output directory already exists AND has files in it. Results from different runs can't get mixed without explicit override (`--allow_overwrite`). This switched off the check: files with the same names are then replaced and others are left in place.
 - A quick alphabet check on the input FASTA: the first 100 bases of each of the first 5 records are looked at, and the run stops if a given record has more than 10% non-nucleotide content.
 - `mangle.log` now also records the md5 of the input FASTA, plus `line_width`, `combined` and `outdir`, so a run can be replayed and the input checked for changes. The input md5 is computed as the file is read.
 - `--max_output_size` (default `10g`, suffixes `k/m/g`): mangle works out how large the total FASTA output will be before writing anything, and stops with a clear message if it is over the limit. It counts every sequence written, including the unchanged input (unless `--drop_input`) and the extra `combined.fa` copy from `--combined`. The estimate is printed at run time and recorded in `mangle.log`.
 - Per-variant size limits: a `cnv` may have at most 500 copies, and no single variant (`ins`, `dup`, `cnv`) may add more than 1 GB to the sequence.
 - A spec may have at most 100,000 variants. Duplicate-id checking is now fast for large specs.
-- The `--combined` file is now `combined.fa` (was `all.fa`).
 - Products are now named `product_0001`, `product_0002`, ... instead of by their variant ids, so names are always unique and short.
     - The unmodified input is `product_0000` (was `original`).
     - `original` and `combined` stay reserved as variant ids, and ids differing only by case (`Var1`, `var1`) are rejected as duplicates.

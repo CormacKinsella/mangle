@@ -56,8 +56,10 @@ pub fn check_variant(kind: Kind, max_len: usize, copies: Option<usize>) -> Resul
 pub struct OutputShape {
     /// FASTA records written per contig for each product (1 now; the ploidy / haplotype count once supported).
     pub haplotypes_per_product: usize,
-    /// `--combined` writes every record a second time into combined.fa.
-    pub combined: bool,
+    /// The per-product FASTA files are written (not with `--pggb` alone).
+    pub products: bool,
+    /// `--pggb` writes every record into pggb.fa. (`--zip` is not counted: compressed is never larger in practice.)
+    pub pggb: bool,
     pub line_width: usize,
 }
 
@@ -76,7 +78,7 @@ pub fn estimate_output_bytes(plan: &Plan, refs: &Reference, sets: &[OutSet], sha
         }
         total = total.saturating_add(per_haplotype.saturating_mul(shape.haplotypes_per_product as u64));
     }
-    if shape.combined { total.saturating_mul(2) } else { total }
+    total.saturating_mul(shape.products as u64 + shape.pggb as u64)
 }
 
 /// Refuse to continue if the output would exceed `max_bytes`. Returns the estimate.
@@ -89,7 +91,7 @@ pub fn check_output_size(plan: &Plan, refs: &Reference, sets: &[OutSet], shape: 
             human(est),
             sets.len(),
             shape.haplotypes_per_product,
-            if shape.combined { ", doubled by --combined" } else { "" },
+            if shape.products && shape.pggb { ", written twice (products and pggb.fa)" } else { "" },
             human(max_bytes)
         );
     }
