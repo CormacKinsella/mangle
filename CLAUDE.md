@@ -37,7 +37,8 @@ product_variants helpers used by pixi tasks.
   resolved).
 - variants.bed (original-reference coordinates) is always written
 - a VCF per product is opt-in via the plain flag `--vcf` and never written for the unmodified `product_0000`
-- `--cactus` adds a Cactus v4 seqfile
+- `--cactus` adds a Cactus v4 seqfile. Per the current (v4) Cactus docs (doc/pangenome.md, "Sample Names"), a haploid sample/reference is just the name; diploid/polyploid samples are `SAMPLE#HAPLOTYPE` (`product_0001#1`, `product_0001#2`), one seqfile line and one FASTA per haplotype. The old `SAMPLE.HAPLOTYPE` form is only a deprecated backward-compat reading, so don't use it.
+- Ploidy above 1 writes one FASTA per haplotype, `product_NNNN_hH.fa` (ploidy 1 stays `product_NNNN.fa`); pggb.fa holds everything
 - `--zip` BGZF-compresses every FASTA written
 - `--pggb` writes pggb.fa instead of the per-product FASTAs (both if `--cactus` is also given)
 - Boolean options are plain flags, not `--x true/false`.

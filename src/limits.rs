@@ -1,11 +1,10 @@
 //! Safety limits. Everything here runs before any file is written, so a refused run leaves no partial output.
 //!
 //! The output budget is computed from the plan and the list of products, not from the command line, so
-//! new ways of choosing products are covered automatically: they only change the list of products,
-//! or `haplotypes_per_product` below.
+//! new ways of choosing products are covered automatically: they only change the list of products.
 
 use crate::apply::contig_len;
-use crate::io::{Reference, contig_label};
+use crate::io::Reference;
 use crate::plan::Plan;
 use crate::sets::OutSet;
 use crate::spec::Kind;
@@ -54,8 +53,6 @@ pub fn check_variant(kind: Kind, max_len: usize, copies: Option<usize>) -> Resul
 /// How the products will be written. Add fields here when output gets new dimensions.
 #[derive(Clone, Copy, Debug)]
 pub struct OutputShape {
-    /// FASTA records written per contig for each product (1 now; the ploidy / haplotype count once supported).
-    pub haplotypes_per_product: usize,
     /// The per-product FASTA files are written (not with `--pggb` alone).
     pub products: bool,
     /// `--pggb` writes every record into pggb.fa. (`--zip` is not counted: compressed is never larger in practice.)
@@ -69,14 +66,13 @@ pub fn estimate_output_bytes(plan: &Plan, refs: &Reference, sets: &[OutSet], sha
     let width = shape.line_width.max(1) as u64;
     let mut total: u64 = 0;
     for s in sets {
-        let mut per_haplotype: u64 = 0;
-        for (c, name) in refs.names.iter().enumerate() {
-            let contig = contig_label(name);
+        let mut per_product: u64 = 0;
+        for (c, contig) in refs.contigs.iter().enumerate() {
             let len = contig_len(plan, refs, &s.active, c) as u64;
-            let header = (s.name.len() + contig.len() + 5) as u64; // '>' + name + '#0#' + contig + '\n'
-            per_haplotype = per_haplotype.saturating_add(header).saturating_add(len).saturating_add(len.div_ceil(width));
+            let header = (s.name.len() + contig.len() + refs.haps[c].to_string().len() + 4) as u64; // '>' name '#' hap '#' contig '\n'
+            per_product = per_product.saturating_add(header).saturating_add(len).saturating_add(len.div_ceil(width));
         }
-        total = total.saturating_add(per_haplotype.saturating_mul(shape.haplotypes_per_product as u64));
+        total = total.saturating_add(per_product);
     }
     total.saturating_mul(shape.products as u64 + shape.pggb as u64)
 }
@@ -86,11 +82,11 @@ pub fn check_output_size(plan: &Plan, refs: &Reference, sets: &[OutSet], shape: 
     let est = estimate_output_bytes(plan, refs, sets, shape);
     if est > max_bytes {
         bail!(
-            "output would be about {} ({} sequences x {} haplotype(s){}), over the limit of {}; \
+            "output would be about {} ({} products x {} record(s) each{}), over the limit of {}; \
              reduce the variants/products or raise --max_output_size",
             human(est),
             sets.len(),
-            shape.haplotypes_per_product,
+            refs.names.len(),
             if shape.products && shape.pggb { ", written twice (products and pggb.fa)" } else { "" },
             human(max_bytes)
         );

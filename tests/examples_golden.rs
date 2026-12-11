@@ -58,7 +58,7 @@ fn check(what: &str, got: Vec<String>, want: &[&str]) {
 fn example_inputs_unchanged() {
     let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
     let got: Vec<String> =
-        ["input.fasta", "variant_spec.tsv"].iter().map(|n| format!("{n} {}", md5_hex(&ex.join(n)))).collect();
+        ["input.fasta", "panSN_input.fasta", "variant_spec.tsv"].iter().map(|n| format!("{n} {}", md5_hex(&ex.join(n)))).collect();
     check("example inputs", got, INPUTS);
 }
 
@@ -74,6 +74,7 @@ fn examples_single_output_is_byte_identical() {
 
 const INPUTS: &[&str] = &[
     "input.fasta 4a3d92312afbdaae3b031de493f4fdae",
+    "panSN_input.fasta 858d72b37536f3b114d29ba266b72921",
     "variant_spec.tsv bcef94a9dbd028453c3dce64f960d5b2",
 ];
 const CUMULATIVE: &[&str] = &[

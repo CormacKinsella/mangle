@@ -1,12 +1,15 @@
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use mangle::io::{FastaWriter, Out, contig_label, read_fasta};
+use mangle::io::{FastaWriter, Out, read_fasta};
 use mangle::limits::{self, OutputShape};
 use mangle::sets::{Mode, build_sets};
 use mangle::{apply, plan, spec, truth};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+
+/// Highest ploidy accepted (12 is about the most seen in animals).
+const MAX_PLOIDY: u32 = 12;
 
 /// Simulate nested variation (SNPs, indels, inversions, dups, CNVs) as a family of related sequences.
 ///
@@ -62,6 +65,11 @@ struct Args {
     /// BGZF-compress (.gz) every FASTA written (products and pggb.fa)
     #[arg(long)]
     zip: bool,
+
+    /// Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
+    /// (sample#hap#contig) sets its own ploidy from its headers, and this must match it if given. Maximum 12
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=MAX_PLOIDY as i64))]
+    ploidy: Option<u32>,
 
     /// Minimum distance between top-level variants (bp)
     #[arg(long = "min_gap", alias = "min-gap", default_value_t = 10)]
@@ -130,33 +138,33 @@ fn main() -> Result<()> {
     for w in &warnings {
         eprintln!("warning: {w}");
     }
-    let refs = read_fasta(&a.input)?;
-    // Output records are PanSN `sample#hap#contig`. If the input is already PanSN, keep only its contig field.
-    let labels: Vec<&str> = refs.names.iter().map(|n| contig_label(n)).collect();
-    {
-        let mut seen = std::collections::HashSet::new();
-        for (l, n) in labels.iter().zip(&refs.names) {
-            if !seen.insert(l) {
-                bail!("input contig names collide once PanSN prefixes are stripped ('{n}' -> '{l}'); rename the input contigs");
-            }
-        }
+    let mut refs = read_fasta(&a.input)?;
+    // Each record becomes one haplotype of one contig (see `assign_haplotypes`); output headers are `product#hap#contig`.
+    let ploidy = refs.assign_haplotypes(a.ploidy.map(|p| p as usize))?;
+    if ploidy > MAX_PLOIDY as usize {
+        bail!("the input has {ploidy} haplotypes; mangle supports at most {MAX_PLOIDY}");
     }
     let plan = plan::resolve(&specs, &refs, a.seed, a.min_gap)?;
     let sets = build_sets(&plan, a.mode, a.drop_input);
-    // Size check before anything is written. One haplotype per product until ploidy/haplotype count exist.
+    // Size check before anything is written. Haplotypes are records in `refs`, so no extra multiplier.
     // Per-product FASTAs: always, except for pggb alone (it only needs pggb.fa). Cactus needs them.
     let products = !a.pggb || a.cactus;
-    let shape = OutputShape { haplotypes_per_product: 1, products, pggb: a.pggb, line_width: a.line_width };
+    let shape = OutputShape { products, pggb: a.pggb, line_width: a.line_width };
     let est_bytes = limits::check_output_size(&plan, &refs, &sets, &shape, a.max_output_size)?;
     fs::create_dir_all(&a.outdir)?;
+    // One FASTA per haplotype above ploidy 1 (`product_0001_h1.fa`), so each file is a single haplotype assembly.
+    let hap_ids: Vec<usize> = refs.haps.iter().copied().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    // Padded so the files sort (`_h01`..`_h12`); headers, seqfile samples and truth contigs keep the plain number.
+    let hap_width = hap_ids.last().map_or(1, |h| h.to_string().len());
+    let hap_file = |name: &str, h: usize| if ploidy > 1 { format!("{name}_h{h:0hap_width$}") } else { name.to_string() };
     let product_ext = if a.zip { "fa.gz" } else { "fa" };
     let pggb_file = if a.zip { "pggb.fa.gz" } else { "pggb.fa" };
     let abs_out = fs::canonicalize(&a.outdir).with_context(|| format!("resolving {}", a.outdir.display()))?;
     let cactus_cmd = a.cactus.then(|| {
         // The reference is the unmodified input when it is written, else the first product.
-        let reference = sets[0].name.as_str();
+        let reference = if ploidy > 1 { format!("{}#{}", sets[0].name, hap_ids[0]) } else { sets[0].name.clone() };
         format!(
-            "# Minigraph-Cactus command, valid for cactus version 4 (PanSN seqfile: SAMPLE<TAB>FASTA; not run by mangle)\n\
+            "# Minigraph-Cactus command, valid for cactus version 4 (seqfile: SAMPLE<TAB>FASTA, SAMPLE#HAPLOTYPE for polyploid samples; not run by mangle)\n\
              cactus-pangenome <jobStore> {sf} --outDir <outDir> --outName <outName> --reference {reference}",
             sf = abs_out.join("cactus_seqfile.txt").display(),
         )
@@ -166,7 +174,7 @@ fn main() -> Result<()> {
             "# pggb command (not run by mangle; tune -p/-s/-t for your data)\n\
              pggb -i {} -o <outDir> -n {}",
             abs_out.join(pggb_file).display(),
-            sets.len()
+            sets.len() * ploidy
         )
     });
 
@@ -187,6 +195,7 @@ fn main() -> Result<()> {
         writeln!(l, "input_md5: {}", refs.input_md5)?;
         writeln!(l, "spec: {}", a.spec.display())?;
         writeln!(l, "spec_md5: {:x}", md5::compute(text.as_bytes()))?;
+        writeln!(l, "ploidy: {ploidy}")?;
         writeln!(l, "seed: {}", a.seed)?;
         writeln!(l, "mode: {:?}", a.mode)?;
         writeln!(l, "drop_input: {}", a.drop_input)?;
@@ -210,10 +219,13 @@ fn main() -> Result<()> {
         Ok(())
     })?;
     if a.cactus {
-        // Haploid products only for now, so one line per product: PanSN sample name (bare name = haplotype 0), tab, FASTA.
+        // One line per haplotype FASTA: sample name, tab, FASTA. Above ploidy 1 the sample is `product_NNNN#HAP`.
         write_file(&abs_out.join("cactus_seqfile.txt"), |w| {
             for s in &sets {
-                writeln!(w, "{}\t{}", s.name, abs_out.join(format!("{}.{product_ext}", s.name)).display())?;
+                for &h in &hap_ids {
+                    let sample = if ploidy > 1 { format!("{}#{h}", s.name) } else { s.name.clone() };
+                    writeln!(w, "{sample}\t{}", abs_out.join(format!("{}.{product_ext}", hap_file(&s.name, h))).display())?;
+                }
             }
             Ok(())
         })?;
@@ -222,33 +234,39 @@ fn main() -> Result<()> {
     let mut pggb_out = if a.pggb { Some(Out::create(&a.outdir.join(pggb_file), a.zip)?) } else { None };
 
     eprintln!(
-        "seed {} | {} variants | {} output sequences | ~{}",
+        "seed {} | {} variants | {} products x {} haplotype(s) | ~{}",
         a.seed,
         plan.nodes.len(),
         sets.len(),
+        ploidy,
         limits::human(est_bytes)
     );
     for s in &sets {
-        let mut product_out =
-            if products { Some(Out::create(&a.outdir.join(format!("{}.{product_ext}", s.name)), a.zip)?) } else { None };
-        let mut outs: Vec<Box<dyn Write + '_>> = Vec::new();
-        if let Some(p) = product_out.as_mut() {
-            outs.push(Box::new(p));
-        }
-        if let Some(c) = pggb_out.as_mut() {
-            outs.push(Box::new(c));
-        }
-        let mut w = FastaWriter::new(outs, a.line_width);
-        for (ci, cname) in labels.iter().enumerate() {
-            // PanSN naming: sample#haplotype#contig
-            w.begin(&format!("{}#0#{}", s.name, cname))?;
-            apply::render_contig(&plan, &refs, &s.active, ci, &mut |b| w.seq(b))?;
-            w.end()?;
-        }
-        w.flush()?;
-        drop(w);
-        if let Some(p) = product_out {
-            p.finish()?;
+        for &h in &hap_ids {
+            let mut product_out = if products {
+                Some(Out::create(&a.outdir.join(format!("{}.{product_ext}", hap_file(&s.name, h))), a.zip)?)
+            } else {
+                None
+            };
+            let mut outs: Vec<Box<dyn Write + '_>> = Vec::new();
+            if let Some(p) = product_out.as_mut() {
+                outs.push(Box::new(p));
+            }
+            if let Some(c) = pggb_out.as_mut() {
+                outs.push(Box::new(c));
+            }
+            let mut w = FastaWriter::new(outs, a.line_width);
+            for ci in (0..refs.names.len()).filter(|&ci| refs.haps[ci] == h) {
+                // PanSN naming: sample#haplotype#contig
+                w.begin(&format!("{}#{}#{}", s.name, h, refs.contigs[ci]))?;
+                apply::render_contig(&plan, &refs, &s.active, ci, &mut |b| w.seq(b))?;
+                w.end()?;
+            }
+            w.flush()?;
+            drop(w);
+            if let Some(p) = product_out {
+                p.finish()?;
+            }
         }
         // No VCF for the unmodified input: it has no variants relative to itself.
         if a.vcf && s.active.iter().any(|&x| x) {

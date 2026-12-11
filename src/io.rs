@@ -9,8 +9,13 @@ use std::path::Path;
 /// roughly one copy of the input plus the largest single variant region.
 #[derive(Clone, Debug, Default)]
 pub struct Reference {
+    /// Record names used in truth files (BED, catalogue, VCF); see [`Reference::assign_haplotypes`].
     pub names: Vec<String>,
     pub seqs: Vec<Vec<u8>>,
+    /// Haplotype number written in each output header (`product#HAP#contig`). All 0 for ploidy 1.
+    pub haps: Vec<usize>,
+    /// Contig field written in each output header.
+    pub contigs: Vec<String>,
     /// md5 of the input file's exact bytes, hashed while reading (empty if built with `from_pairs`).
     pub input_md5: String,
 }
@@ -20,14 +25,86 @@ impl Reference {
         Reference {
             names: pairs.iter().map(|p| p.0.to_string()).collect(),
             seqs: pairs.iter().map(|p| p.1.as_bytes().to_vec()).collect(),
+            haps: vec![0; pairs.len()],
+            contigs: pairs.iter().map(|p| p.0.to_string()).collect(),
             input_md5: String::new(),
         }
     }
-}
 
-/// Contig name as written in output headers: PanSN input (`sample#hap#contig`) keeps only its last field.
-pub fn contig_label(name: &str) -> &str {
-    name.rsplit('#').next().unwrap_or(name)
+    /// Settles ploidy and gives every record a haplotype number and contig name. Returns the ploidy.
+    ///
+    /// * Plain names (`chr1`): the input is cloned `ploidy` times (default 1), so a variant can land on any haplotype.
+    /// * PanSN names (`sample#hap#contig`): ploidy is the number of distinct haplotypes in the headers; `--ploidy`
+    ///   must agree if given. Haplotypes are renumbered 1..P (the Cactus convention); a single one is written as 0.
+    ///
+    /// Each record is one haplotype of one contig, and a variant is placed on one record, so it is on one haplotype (het).
+    pub fn assign_haplotypes(&mut self, ploidy: Option<usize>) -> Result<usize> {
+        let mut parsed: Vec<Option<(String, u64, String)>> = Vec::new();
+        for n in &self.names {
+            parsed.push(if n.contains('#') {
+                let f: Vec<&str> = n.split('#').collect();
+                if f.len() != 3 || f.iter().any(|x| x.is_empty()) {
+                    bail!("'{n}' is not a valid PanSN name; expected sample#haplotype#contig");
+                }
+                let h = f[1].parse::<u64>().map_err(|_| anyhow::anyhow!("'{n}': the haplotype field '{}' must be a whole number", f[1]))?;
+                Some((f[0].to_string(), h, f[2].to_string()))
+            } else {
+                None
+            });
+        }
+        let n_pan = parsed.iter().flatten().count();
+        if n_pan != 0 && n_pan != parsed.len() {
+            bail!("the input mixes PanSN names (sample#haplotype#contig) with plain names; use one style");
+        }
+        if n_pan == 0 {
+            let mut seen = std::collections::HashSet::new();
+            if let Some(d) = self.names.iter().find(|n| !seen.insert(*n)) {
+                bail!("input contig name '{d}' appears more than once; rename the input contigs");
+            }
+            let p = ploidy.unwrap_or(1);
+            if p == 1 {
+                self.haps = vec![0; self.names.len()];
+                self.contigs = self.names.clone();
+                return Ok(1);
+            }
+            let (names, seqs) = (std::mem::take(&mut self.names), std::mem::take(&mut self.seqs));
+            (self.haps, self.contigs) = (Vec::new(), Vec::new());
+            for h in 1..=p {
+                for (n, s) in names.iter().zip(&seqs) {
+                    self.names.push(format!("{n}_hap{h}"));
+                    self.seqs.push(s.clone());
+                    self.haps.push(h);
+                    self.contigs.push(n.clone());
+                }
+            }
+            return Ok(p);
+        }
+        let recs: Vec<&(String, u64, String)> = parsed.iter().flatten().collect();
+        let samples: std::collections::BTreeSet<&str> = recs.iter().map(|r| r.0.as_str()).collect();
+        if samples.len() > 1 {
+            bail!(
+                "the input has more than one sample ({}); mangle makes one sample per product, so give it the haplotypes of a single sample",
+                samples.into_iter().collect::<Vec<_>>().join(", ")
+            );
+        }
+        let mut seen = std::collections::HashSet::new();
+        if let Some(r) = recs.iter().find(|r| !seen.insert((r.1, r.2.as_str()))) {
+            bail!("haplotype {} of contig '{}' appears more than once in the input", r.1, r.2);
+        }
+        let haps: std::collections::BTreeSet<u64> = recs.iter().map(|r| r.1).collect();
+        let inferred = haps.len();
+        if let Some(p) = ploidy.filter(|&p| p != inferred) {
+            bail!(
+                "--ploidy {p} disagrees with the input: its PanSN headers have {inferred} haplotype(s) ({}); drop --ploidy or make them match",
+                haps.iter().map(u64::to_string).collect::<Vec<_>>().join(", ")
+            );
+        }
+        let rank: std::collections::HashMap<u64, usize> = haps.iter().enumerate().map(|(i, &h)| (h, i + 1)).collect();
+        let out: Vec<(usize, String)> = recs.iter().map(|r| (if inferred == 1 { 0 } else { rank[&r.1] }, r.2.clone())).collect();
+        self.names = out.iter().map(|(h, c)| if inferred == 1 { c.clone() } else { format!("{c}_hap{h}") }).collect();
+        (self.haps, self.contigs) = out.into_iter().unzip();
+        Ok(inferred)
+    }
 }
 
 /// Longest single line accepted (decimal 2 GB). Unwrapped chromosomes are legitimate, but a file with no
@@ -134,6 +211,8 @@ pub fn read_fasta_with_limits(path: &Path, max_line: usize, max_records: usize) 
     if refs.seqs.len() <= SAMPLE_RECORDS {
         check_alphabet(path, &refs)?;
     }
+    refs.haps = vec![0; refs.names.len()];
+    refs.contigs = refs.names.clone();
     Ok(refs)
 }
 

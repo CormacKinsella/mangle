@@ -120,35 +120,66 @@ Separately, single variants are limited in how much they can add to the sequence
 
 | file | when | contents |
 |---|---|---|
-| `PRODUCT.fa` | unless `--pggb` is given without `--cactus` | one per product (`product_0001.fa`, ...); the unmodified input is `product_0000.fa` |
+| `PRODUCT.fa` | default or with `--cactus`, not with `--pggb` alone | one per product (`product_0001.fa`, ...); the unmodified input is `product_0000.fa`. Above ploidy 1: one per haplotype instead: `product_0001_h1.fa`, `product_0001_h2.fa`, ... (numbers zero-padded from ploidy 10: `_h01`...`_h12`) |
 | `products.tsv` | always | which variants each product contains: `product`, `n_variants`, `length` (bp, all contigs) and the variant list. The list is ids (`variants` column) when every product has 20 or fewer variants, otherwise row numbers of `resolved_catalogue.tsv` as ranges such as `1-57,60` (`variant_rows` column). `pixi run product_variants [outdir] [product]` expands either form to one variant per line |
 | `resolved_catalogue.tsv` | always | your variant catalogue after the RNG has acted: one row per variant with its contig, position, length, parent, and for SNPs the ref/alt bases. This is the only file listing variants inside inserted sequence (`ins_offset`) |
 | `mangle.log` | always | exact command line, all parameters (including defaults such as `line_width` and the output directory), warnings, md5 of the input FASTA and of the variant catalogue |
 | `variants.bed` | always | every variant that has an original-reference coordinate, 0-based; insertions are zero-length (see "Column reference") |
 | `pggb.fa` | only with `--pggb` | every output sequence (including `product_0000`, unless `--drop_input`) in one multi-sample FASTA, ready for [pggb](https://github.com/pangenome/pggb); with `--pggb` alone this replaces the per-product FASTAs. The `pggb` command is printed and saved in `mangle.log` |
-| `cactus_seqfile.txt` | only with `--cactus` | Minigraph-Cactus (v4) seqfile: one `product_NNNN<TAB>/absolute/path/product_NNNN.fa` line per product. The `cactus-pangenome` command (with `--reference` set to the first product, i.e. the unmodified input unless `--drop_input`) is printed and saved in `mangle.log` |
+| `cactus_seqfile.txt` | only with `--cactus` | Minigraph-Cactus (v4) seqfile: one `product_NNNN<TAB>/absolute/path/product_NNNN.fa` line per product (per haplotype above ploidy 1: `product_NNNN#1<TAB>.../product_NNNN_h1.fa`, ...). The `cactus-pangenome` command (with `--reference` set to the first product (its first haplotype above ploidy 1), i.e. the unmodified input unless `--drop_input`) is printed and saved in `mangle.log` |
 | `PRODUCT.vcf` | only with `--vcf` | truth VCF for each product |
 
 `--zip` BGZF-compresses every FASTA written. BGZF is compatible with gzip, pggb, and minigraph-cactus (if using --cactus, the seqfile will point at the `.gz` files). The dotplot tasks only read plain `.fa` files.
 
+## Ploidy
+
+Each product is one **sample**, and a sample can have several haplotypes. There are two ways to set how many:
+
+**1. `--ploidy N` with an ordinary FASTA.** Mangle copies every input contig N times, one copy per haplotype. Each variant is placed on one haplotype only, picked at random (so every variant is heterozygous), and nested variants stay on their parent's haplotype. A haplotype that gets no variants is simply identical to the input. The number of variants is free to be above or below N.
+
+```
+pixi run mangle -s spec.tsv --ploidy 2 input.fasta
+```
+
+**2. A PanSN-named FASTA, no flag.** Name the records `sample#haplotype#contig` and mangle reads the ploidy from the headers. The haplotypes can differ, as real ones do. Variants are again placed on one haplotype each.
+
+```
+>HG002#1#chr1
+>HG002#2#chr1
+```
+
+`examples/panSN_input.fasta` is a small ploidy-2 example (`pixi run example_pansn`). If `--ploidy` is also given it must match the headers (`--ploidy 3` with the file above is an error), so a mismatch is caught rather than guessed at. These inputs are refused: records from more than one sample, a mix of PanSN and plain names, a repeated sample/haplotype/contig, a non-numeric haplotype, and names with other than three `#`-separated fields.
+
+Without `--ploidy` and with plain names, nothing changes: one haplotype, written as `0`.
+
+In the truth files (`variants.bed`, `resolved_catalogue.tsv`, VCFs) a variant's contig is `CONTIG_hapN` when ploidy is above 1, so you can tell which haplotype carries it, and its position is in that haplotype's own coordinates. `products.tsv` lengths add up all haplotypes. Output size grows with ploidy, and `--max_output_size` counts it.
+
+With ploidy above 1 each haplotype is written to its own file (`product_0001_h1.fa`, `product_0001_h2.fa`), holding that haplotype of every contig, so each file is a single assembly for dotplots and Cactus. `pggb.fa` still holds everything.
+
+Ploidy is limited to 12 (about the most seen in animals); more is refused, from `--ploidy` or from PanSN headers.
+
+Not supported yet: homozygous variants (a variant on every haplotype).
+
 ## Sequence names
 
-Every FASTA record is named `PRODUCT#0#CONTIG` ([PanSN](https://github.com/pangenome/PanSN-spec)) for compatibility with graph building tools.
+Every FASTA record is named `PRODUCT#HAP#CONTIG` ([PanSN](https://github.com/pangenome/PanSN-spec)) for compatibility with graph building tools.
 
 * **PRODUCT** is `product_0000` for the unmodified input, then `product_0001`, `product_0002`, ... in output order. Numbers are zero-padded to at least 4 digits.
-* **0** is the haplotype field. It is always `0` for now.
-* **CONTIG** is the input name up to the first space.
+* **HAP** is the haplotype: `0` when there is one haplotype (the Minigraph-Cactus convention for haploid samples), otherwise `1` to N (see [Ploidy](#ploidy)). PanSN input haplotypes are renumbered `1` to N in order.
+* **CONTIG** is the input name up to the first space (for PanSN input, its last field).
 
-These headers are kept under `--cactus` too. Cactus takes the sample name from the seqfile and strips everything up to the last `#` in a contig header, so its graph paths are still `product_0001#0#contig`, and the same files work for pggb.
+With ploidy 1, these headers are kept under `--cactus` too. Cactus takes the sample name from the seqfile and strips everything up to the last `#` in a contig header, so its graph paths are still `product_0001#0#contig`, and the same files work for pggb.
 
-| input header | product | output header |
-|---|---|---|
-| `>chr1 Homo sapiens chromosome 1` | the input | `>product_0000#0#chr1` |
-| `>chr1 Homo sapiens chromosome 1` | first product | `>product_0001#0#chr1` |
-| `>scaffold_2` | second product | `>product_0002#0#scaffold_2` |
-| `>HG002#1#chr1` (already PanSN) | first product | `>product_0001#0#chr1` (only the last `#` field is kept) |
+| input header | ploidy | product | output header(s) |
+|---|---|---|---|
+| `>chr1 Homo sapiens chromosome 1` | 1 | the input | `>product_0000#0#chr1` |
+| `>chr1 Homo sapiens chromosome 1` | 1 | first product | `>product_0001#0#chr1` |
+| `>scaffold_2` | 1 | second product | `>product_0002#0#scaffold_2` |
+| `>chr1` | `--ploidy 2` | first product | `>product_0001#1#chr1`, `>product_0001#2#chr1` |
+| `>HG002#1#chr1` only | 1 (from header) | first product | `>product_0001#0#chr1` |
+| `>HG002#1#chr1`, `>HG002#2#chr1` | 2 (from headers) | first product | `>product_0001#1#chr1`, `>product_0001#2#chr1` |
 
-Input contigs whose names collide after the PanSN prefix is stripped (`HG002#1#chr1` and `HG002#2#chr1`) are an error, since the output names would not be unique. Rename them first.
+Plain input contig names that appear twice are an error, since the output names would not be unique.
 
 ## Column reference
 
@@ -242,6 +273,10 @@ Options:
 
       --zip
           BGZF-compress (.gz) every FASTA written (products and pggb.fa)
+
+      --ploidy <PLOIDY>
+          Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
+          (sample#hap#contig) sets its own ploidy from its headers, and this must match it if given
 
       --min_gap <MIN_GAP>
           Minimum distance between top-level variants (bp)

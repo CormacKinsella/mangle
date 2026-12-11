@@ -24,9 +24,14 @@ depends-on  = ["build"]
 description = "Default mangle run on examples/input.fasta with examples/variant_spec.tsv (writes to outputs/)"
 
 [tasks.example_micro]
-cmd         = "target/release/mangle examples/input.fasta --spec examples/micro_spec.tsv --vcf --outdir outputs/micro"
+cmd         = "target/release/mangle examples/input.fasta --spec examples/micro_spec.tsv --outdir outputs/micro"
 depends-on  = ["build"]
-description = "Default mangle run on examples/input.fasta with examples/micro_spec.tsv + vcf (writes to outputs/micro)"
+description = "Default mangle run on examples/input.fasta with examples/micro_spec.tsv (writes to outputs/micro)"
+
+[tasks.example_pansn]
+cmd         = "target/release/mangle examples/panSN_input.fasta --spec examples/micro_spec.tsv --outdir outputs/pansn"
+depends-on  = ["build"]
+description = "Run mangle on the PanSN-named, ploidy-2 examples/panSN_input.fasta with examples/micro_spec.tsv (writes to outputs/pansn)"
 
 [tasks.plotspecific]
 cmd = "dnadotplot --revcompl --svg --window {{ window_size }} -o {{ output }} -1 {{ input1 }} -2 {{ input2 }}"

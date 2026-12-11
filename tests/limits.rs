@@ -21,8 +21,8 @@ const SPEC: &str = "id type length parent copies\n\
     c ins 25 .\n c1 inv 10 c\n c2 snp . c\n\
     d dup 40 .\n e del 20 .\n";
 
-fn shape(h: usize, pggb: bool) -> OutputShape {
-    OutputShape { haplotypes_per_product: h, products: true, pggb, line_width: 80 }
+fn shape(pggb: bool) -> OutputShape {
+    OutputShape { products: true, pggb, line_width: 80 }
 }
 
 #[test]
@@ -60,22 +60,21 @@ fn estimate_equals_bytes_actually_written() {
             }
             written += buf.len() as u64;
         }
-        let sh = OutputShape { haplotypes_per_product: 1, products: true, pggb: false, line_width: width };
+        let sh = OutputShape { products: true, pggb: false, line_width: width };
         assert_eq!(estimate_output_bytes(&plan, &refs, &sets, &sh), written, "width {width}");
     }
 }
 
 #[test]
-fn drop_input_haplotypes_and_pggb_change_the_estimate() {
+fn drop_input_and_pggb_change_the_estimate() {
     let refs = random_ref(3000, 9);
     let plan = resolve(&parse_spec(SPEC).unwrap(), &refs, 9, 10).unwrap();
     let with = build_sets(&plan, Mode::Single, false);
     let without = build_sets(&plan, Mode::Single, true);
-    let (e_with, e_without) = (estimate_output_bytes(&plan, &refs, &with, &shape(1, false)), estimate_output_bytes(&plan, &refs, &without, &shape(1, false)));
+    let (e_with, e_without) = (estimate_output_bytes(&plan, &refs, &with, &shape(false)), estimate_output_bytes(&plan, &refs, &without, &shape(false)));
     assert!(e_with > e_without, "the unchanged input is counted unless dropped");
-    assert_eq!(estimate_output_bytes(&plan, &refs, &with, &shape(3, false)), 3 * e_with);
-    assert_eq!(estimate_output_bytes(&plan, &refs, &with, &shape(1, true)), 2 * e_with);
-    let pggb_only = OutputShape { products: false, ..shape(1, true) };
+    assert_eq!(estimate_output_bytes(&plan, &refs, &with, &shape(true)), 2 * e_with);
+    let pggb_only = OutputShape { products: false, ..shape(true) };
     assert_eq!(estimate_output_bytes(&plan, &refs, &with, &pggb_only), e_with, "--pggb alone writes one copy");
 }
 
@@ -84,11 +83,10 @@ fn limit_is_enforced() {
     let refs = random_ref(3000, 9);
     let plan = resolve(&parse_spec(SPEC).unwrap(), &refs, 9, 10).unwrap();
     let sets = build_sets(&plan, Mode::Cumulative, false);
-    let est = estimate_output_bytes(&plan, &refs, &sets, &shape(1, false));
-    assert_eq!(check_output_size(&plan, &refs, &sets, &shape(1, false), est).unwrap(), est);
-    let err = check_output_size(&plan, &refs, &sets, &shape(1, false), est - 1).unwrap_err().to_string();
+    let est = estimate_output_bytes(&plan, &refs, &sets, &shape(false));
+    assert_eq!(check_output_size(&plan, &refs, &sets, &shape(false), est).unwrap(), est);
+    let err = check_output_size(&plan, &refs, &sets, &shape(false), est - 1).unwrap_err().to_string();
     assert!(err.contains("--max_output_size"), "{err}");
-    assert!(check_output_size(&plan, &refs, &sets, &shape(2, false), est).is_err());
 }
 
 #[test]

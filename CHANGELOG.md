@@ -3,6 +3,12 @@
 ## [0.2.0] - unreleased
 
 ### Added
+- Ploidy. `--ploidy N` makes every product a sample with N haplotypes (N copies of each input contig, written `product_0001#1#chr1`, `#2#`, ...). Each variant is placed on one haplotype (heterozygous), nested variants stay with their parent. See the README "Ploidy" section.
+- PanSN-named input (`sample#haplotype#contig`, e.g. `examples/panSN_input.fasta`) now sets the ploidy from its headers instead of having the sample and haplotype thrown away. If `--ploidy` is also given and disagrees, the run stops before writing anything. Input with several samples, mixed PanSN/plain names, repeated haplotype+contig, or a non-numeric haplotype is refused. This replaces the old "names collide" error for `HG002#1#chr1` / `HG002#2#chr1`.
+- With more than one haplotype, truth files name the contig `CONTIG_hapN`. `mangle.log` records `ploidy`.
+- Ploidy is capped at 12 (about the most seen in animals), whether from `--ploidy` or PanSN headers.
+- Above ploidy 1 each haplotype gets its own FASTA, `product_0001_h1.fa`, `product_0001_h2.fa`, ... (zero-padded from ploidy 10, `_h01`; one haplotype per file, so dotplots and Cactus work). Ploidy 1 still writes `product_0001.fa`. `--cactus` now works with ploidy: one seqfile line per haplotype file, sample `product_0001#1`, `product_0001#2`, ... (the Cactus v4 form) `pggb.fa` still holds everything.
+- New example task `pixi run example_pansn` and tests for ploidy (`tests/ploidy.rs`).
 - `--cactus` writes `cactus_seqfile.txt` (Minigraph-Cactus v4 seqfile, absolute paths to the product FASTAs). It also prints and logs in the matching `cactus-pangenome` command.
 - `--combined` is renamed `--pggb` and its file is now `pggb.fa` (was `all.fa`, then `combined.fa`). `combined` stays a reserved variant id.
 - `--pggb` also prints and logs a `pggb` command for `pggb.fa`. On its own it writes only `pggb.fa`, not the per-product FASTAs (they are still written when `--cactus` is also given), so the output is no longer doubled.
