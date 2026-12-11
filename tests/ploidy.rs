@@ -269,3 +269,15 @@ fn ploidy_above_twelve_is_refused() {
     assert!(stderr(&r).contains("at most 12"), "{}", stderr(&r));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn two_contig_pansn_input_gives_both_contigs_in_each_haplotype_file() {
+    let out = tmp("twochr");
+    let r = run(&ex("panSN_input_2chr.fasta"), &[], &out);
+    assert!(r.status.success(), "{}", stderr(&r));
+    assert!(std::fs::read_to_string(out.join("mangle.log")).unwrap().contains("ploidy: 2"));
+    for (h, name) in [(1, "product_0001_h1.fa"), (2, "product_0001_h2.fa")] {
+        assert_eq!(headers(&out.join(name)), [format!("product_0001#{h}#chr1"), format!("product_0001#{h}#chr2")]);
+    }
+    std::fs::remove_dir_all(&out).unwrap();
+}
