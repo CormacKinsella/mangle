@@ -2,7 +2,16 @@
 
 ## [0.2.0] - unreleased
 
+### Changed
+- The two existing modes are renamed after the family tree they imply: `cumulative` is now `ladder` (one lineage gaining changes over a time series) and `single` is now `star` (independent lineages from one ancestor). The old names are not kept. `--help` gives a short biological example for each.
+- The variant catalogue is now a CSV that must start with a header naming every column (`id,type,length,parent,copies,count,freq`), in any order and any case. An empty cell is a blank value; in the `parent` column an empty cell or `.` means top-level (`.`, `-`, `0` and `none` can't be variant ids). A missing, repeated or unknown column, or a row with a different number of cells than the header, is an error with its line number. Tab- or whitespace-separated and header-less catalogues are no longer accepted; the `examples/` specs are now `.csv`.
+
+- A new `mix` mode is the default. It makes `--products N` genomes (default 10, plus the unmodified input), each carrying a random subset of the variants, so variants are shared in different combinations (e.g. a recombining population; linkage disequilibrium is not accounted for). The number of products no longer depends on the number of variants. See the README "Run mode options". Use `--mode ladder` or `--mode star` for the old behaviour. Products are never filled in: a product may carry no variants if the requested frequencies leave it none, and `mangle.log` records `products_without_variants: N of M`. The log's `n_products` line replaces a `products:` line that wrongly printed `true` in `mix` mode.
+
 ### Added
+- Placing a variant is now tried 1,000 times (was 20,000) before giving up. The "could not place" error now says how many top-level variants were already placed, the reference size, and what to try (fewer or shorter variants, smaller `--min_gap`, largest variants first).
+- `count` column: one row can stand for many variants (`500 snp`, or `15 inv` of `10-60` bp). They are named `id_1`, `id_2`, ... and each draws its own length and position. A child's copies go on different copies of its parent; a child's count cannot exceed its parent's.
+- `freq` column (and `--freq` for blank cells): the fraction of products carrying a variant in `mix` mode, as a number or a range. Blank means a skewed random draw (many rare variants, few common). `freq`, `--freq` and `--products` are refused in other modes.
 - Ploidy. `--ploidy N` makes every product a sample with N haplotypes (N copies of each input contig, written `product_0001#1#chr1`, `#2#`, ...). Each variant is placed on one haplotype (heterozygous), nested variants stay with their parent. See the README "Ploidy" section.
 - PanSN-named input (`sample#haplotype#contig`, e.g. `examples/panSN_input.fasta`) now sets the ploidy from its headers instead of having the sample and haplotype thrown away. If `--ploidy` is also given and disagrees, the run stops before writing anything. Input with several samples, mixed PanSN/plain names, repeated haplotype+contig, or a non-numeric haplotype is refused. This replaces the old "names collide" error for `HG002#1#chr1` / `HG002#2#chr1`.
 - With more than one haplotype, truth files name the contig `CONTIG_hapN`. `mangle.log` records `ploidy`.
@@ -18,7 +27,7 @@
 - `mangle.log` now also records the md5 of the input FASTA, plus `line_width`, `combined` and `outdir`, so a run can be replayed and the input checked for changes. The input md5 is computed as the file is read.
 - `--max_output_size` (default `10g`, suffixes `k/m/g`): mangle works out how large the total FASTA output will be before writing anything, and stops with a clear message if it is over the limit. It counts every sequence written, including the unchanged input (unless `--drop_input`) and the extra `combined.fa` copy from `--combined`. The estimate is printed at run time and recorded in `mangle.log`.
 - Per-variant size limits: a `cnv` may have at most 500 copies, and no single variant (`ins`, `dup`, `cnv`) may add more than 1 GB to the sequence.
-- A spec may have at most 100,000 variants. Duplicate-id checking is now fast for large specs.
+- A spec may have at most 10,000 variants, `--products` at most 100, and in `mix` mode variants × products at most 250,000 (refused before anything is placed or built). Duplicate-id checking is now fast for large specs.
 - Products are now named `product_0001`, `product_0002`, ... instead of by their variant ids, so names are always unique and short.
     - The unmodified input is `product_0000` (was `original`).
     - `original` and `combined` stay reserved as variant ids, and ids differing only by case (`Var1`, `var1`) are rejected as duplicates.
@@ -28,15 +37,14 @@
         - `pixi run product_variants [outdir] [product]` can be used to expand either form into a full list of variants
 - Variant nesting is limited to 10 levels to avoid overflow issues (a top-level variant is level 1), checked when the spec is read
 - Quick up-front check that the top-level variants can theoretically fit on the reference (counting `--min_gap` and ignoring N), so a crowded run fails immediately instead of after thousands of failed placement tries.
-- Input FASTA lines longer than 2 GB are refused with a clear error instead of being read into memory (protects against non-FASTA files with no line breaks).
-- Input FASTA files with more than 1 million sequences are refused, and an empty record (a header with no sequence) is reported as soon as it is reached instead of after the whole file has been read.
+- Input FASTA lines longer than 20 MB are refused with a clear error instead of being read into memory (protects against non-FASTA files with no line breaks).
+- Input FASTA files with more than 1,000 sequences are refused, and an empty record (a header with no sequence) is reported as soon as it is reached instead of after the whole file has been read.
 - A test that pins the exact output for a fixed seed, so a dependency upgrade that changes what a seed produces is caught.
 - A test that runs mangle on the `examples/` files in both modes (with `--vcf --combined`) and checks every output file byte-for-byte (by md5), so any unintended change to the output is caught. The example inputs are checked too.
 - Tests for the size estimate (it matches the bytes actually written) and for the limit itself.
 
 ### Fixed
 - Comments in the catalogue can now follow a variant on the same line (`a inv 100 .  # note`). Before, only whole-line comments worked and an inline one gave a confusing "bad copies" error.
-- The catalogue header line is now recognised only when it is exactly `id type length parent` (with `copies` optional). Before, any first line starting with `id` or with `type` in the second column was silently dropped, so a variant called `id` vanished. A first line that is not that header is read as a variant; a misspelt header or one repeated mid-file now gives an error with its line number. `identity` and `nest` are no longer accepted as column names.
 - `.`, `-`, `0` and `none` (any case) can no longer be used as variant ids, since in the parent column they mean "no parent" and the variant could never be nested under.
 - `--line_width` now accepts only 60 to 80 and says so otherwise (`0` used to be silently treated as `1`, giving one base per line). The default is now 70, matching NCBI style.
 - A parent id now matches case-insensitively, like duplicate ids do (`A inv 100 .` then `b snp . a` used to fail with "unknown parent 'a'").

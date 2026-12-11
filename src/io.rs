@@ -107,13 +107,13 @@ impl Reference {
     }
 }
 
-/// Longest single line accepted (decimal 2 GB). Unwrapped chromosomes are legitimate, but a file with no
+/// Longest single line accepted (decimal 20 MB). Unwrapped chromosomes are legitimate, but a file with no
 /// line breaks at all (e.g. a binary file renamed .fa) must not be read into memory as one line.
-pub const MAX_LINE_BYTES: usize = 2_000_000_000;
+pub const MAX_LINE_BYTES: usize = 20_000_000;
 
 /// Most records (contigs) accepted. Each record costs memory beyond its bytes, so a file of millions of tiny
 /// records would otherwise use many times its own size.
-pub const MAX_RECORDS: usize = 1_000_000;
+pub const MAX_RECORDS: usize = 1_000;
 
 /// Passes bytes through while hashing them, so the input's md5 costs no extra pass over the file.
 struct HashingReader<R> {

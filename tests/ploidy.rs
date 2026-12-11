@@ -9,11 +9,12 @@ fn ex(name: &str) -> std::path::PathBuf {
 fn run(input: &Path, extra: &[&str], out: &Path) -> Output {
     let _ = std::fs::remove_dir_all(out);
     Command::new(env!("CARGO_BIN_EXE_mangle"))
+        .args(["--mode", "ladder"])
         .args(extra)
         .arg("-o")
         .arg(out)
         .arg("-s")
-        .arg(ex("variant_spec.tsv"))
+        .arg(ex("variant_spec.csv"))
         .arg(input)
         .output()
         .unwrap()
@@ -127,6 +128,7 @@ fn run_spec(input: &Path, spec: &str, extra: &[&str], out: &Path) -> Output {
     let sp = std::env::temp_dir().join(format!("mangle_ploidy_spec_{}_{}.tsv", std::process::id(), out.file_name().unwrap().to_string_lossy()));
     std::fs::write(&sp, spec).unwrap();
     let r = Command::new(env!("CARGO_BIN_EXE_mangle"))
+        .args(["--mode", "ladder"])
         .args(extra)
         .arg("-o")
         .arg(out)
@@ -179,7 +181,7 @@ fn a_single_variant_changes_exactly_one_haplotype_file() {
     // heterozygous: with one variant, one haplotype file differs from the unmodified product and the others are identical
     for seed in ["1", "2", "3", "4", "5"] {
         let out = tmp("het");
-        let r = run_spec(&ex("input.fasta"), "id\ttype\tlength\tparent\nv1\tdel\t40\t.\n", &["--ploidy", "3", "--seed", seed], &out);
+        let r = run_spec(&ex("input.fasta"), "id,type,length,parent,copies,count,freq\nv1,del,40,,,,\n", &["--ploidy", "3", "--seed", seed], &out);
         assert!(r.status.success(), "{}", stderr(&r));
         let differs = (1..=3)
             .filter(|h| {
@@ -194,7 +196,7 @@ fn a_single_variant_changes_exactly_one_haplotype_file() {
 
 #[test]
 fn nested_variants_stay_on_their_parents_haplotype() {
-    let spec = "id\ttype\tlength\tparent\na\tinv\t200\t.\na1\tsnp\t.\ta\nb\tinv\t200\t.\nb1\tsnp\t.\tb\nb2\tdel\t10\tb\n";
+    let spec = "id,type,length,parent,copies,count,freq\na,inv,200,,,,\na1,snp,,a,,,\nb,inv,200,,,,\nb1,snp,,b,,,\nb2,del,10,b,,,\n";
     for seed in ["1", "2", "3", "4", "5", "6"] {
         let out = tmp("nest");
         let r = run_spec(&ex("input.fasta"), spec, &["--ploidy", "4", "--seed", seed], &out);
@@ -215,7 +217,7 @@ fn pggb_holds_every_haplotype_of_every_product() {
     assert!(r.status.success(), "{}", stderr(&r));
     assert!(fasta_files(&out).iter().all(|p| p.file_name().unwrap() == "pggb.fa"), "pggb alone writes no per-product FASTAs");
     let h = headers(&out.join("pggb.fa"));
-    // variant_spec.tsv -> product_0000 plus its products, each with both haplotypes
+    // variant_spec.csv -> product_0000 plus its products, each with both haplotypes
     assert!(h.len() >= 4 && h.len().is_multiple_of(2));
     assert!(h.contains(&"product_0000#1#chr1".to_string()) && h.contains(&"product_0000#2#chr1".to_string()));
     let products = h.iter().map(|x| x.split('#').next().unwrap()).collect::<std::collections::BTreeSet<_>>().len();

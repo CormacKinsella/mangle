@@ -2,12 +2,12 @@ mangle is a rust tool for simulating types of structural variation.
 
 It is intended for producing haplotypes for downstream pangenome construction, as a support tool in prototyping/troubleshooting pangenome related tasks/applications.
 
-Call: `mangle [--args] -s <spec.tsv> <input.fasta>`. Details, flags and semantics live in README.md and `mangle --help`;
+Call: `mangle [--args] -s <spec.csv> <input.fasta>`. Details, flags and semantics live in README.md and `mangle --help`;
 don't duplicate them here. Build/test with `pixi run build` / `pixi run test` (Rust comes via pixi).
 Outstanding work lives in `agenda.md` *untracked*; release notes in `CHANGELOG.md`.
 
 ## Code layout (library crate + thin `main.rs`)
-`spec.rs` parse/validate the TSV -> `plan.rs` draw every random choice once -> `sets.rs` pick which subsets become
+`spec.rs` parse/validate the CSV -> `plan.rs` draw every random choice once -> `sets.rs` pick which subsets become
 products -> `limits.rs` size/safety checks (run before anything is written) -> `apply.rs` build each product and
 stream it -> `io.rs` FASTA read/write -> `truth.rs` resolved catalogue, products.tsv, BED, VCF. Tests are in `tests/`
 (`golden.rs` pins exact output for a fixed seed, `limits.rs`, `nesting.rs`). `scripts/` holds the dotplot and
@@ -27,12 +27,12 @@ product_variants helpers used by pixi tasks.
 - Fixed-size types warn and carry on rather than fail (snp is always 1 bp, `copies` only applies to cnv, dup is always 2).
 - `single` mode includes a variant's ancestors, since a nested variant needs its parent.
 - Safety limits are checked up front so a refused run writes nothing: `--max_output_size` (default 10g), 500 cnv copies,
-  1 GB growth per variant, 100,000 spec rows, nesting depth 10, input FASTA line/record caps, and a quick check that
+  1 GB growth per variant, 10,000 spec rows, 100 products, 250,000 variants x products in mix, 1,000 placement attempts per variant, nesting depth 10, input FASTA line/record caps, and a quick check that
   the top-level variants fit on the reference. `original` and `combined` are reserved ids; ids are case-insensitively unique.
 - Product naming is `product_0000` (unmodified input), `product_0001`, ... in output order; FASTA records are PanSN
   `product_NNNN#0#contig` (contig = input name up to first space, only the last `#` field kept if already PanSN;
   collisions are an error). Haplotype field is always 0 for now. `|` in names breaks PGGB/PanSN, so avoid it.
-- Every run writes mangle.log (command line, params, md5 of the TSV), products.tsv (variants per product, as ids
+- Every run writes mangle.log (command line, params, md5 of the CSV), products.tsv (variants per product, as ids
   or `variant_rows` ranges when any product has >20), and resolved_catalogue.tsv (catalogue with all random choices
   resolved).
 - variants.bed (original-reference coordinates) is always written

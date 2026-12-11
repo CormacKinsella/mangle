@@ -16,22 +16,27 @@ cargo-audit = ">=0.22.1,<0.23"
 build  = "cargo build --release"
 test   = "cargo test"
 audit  = "cargo audit"
-mangle = { cmd = "target/release/mangle", depends-on = ["build"], description = "Build if needed, then run mangle. Usage: pixi run mangle -s <spec.tsv> <input.fasta>" }
+mangle = { cmd = "target/release/mangle", depends-on = ["build"], description = "Build if needed, then run mangle. Usage: pixi run mangle -s <spec.csv> <input.fasta>" }
+
+[tasks.help]
+cmd         = "target/release/mangle --help"
+depends-on  = ["build"]
+description = "Short for `pixi run mangle --help`"
 
 [tasks.example_variant]
-cmd         = "target/release/mangle examples/input.fasta --spec examples/variant_spec.tsv"
+cmd         = "target/release/mangle examples/input.fasta --spec examples/variant_spec.csv"
 depends-on  = ["build"]
-description = "Default mangle run on examples/input.fasta with examples/variant_spec.tsv (writes to outputs/)"
+description = "Default mangle run on examples/input.fasta with examples/variant_spec.csv (writes to outputs/)"
 
 [tasks.example_micro]
-cmd         = "target/release/mangle examples/input.fasta --spec examples/micro_spec.tsv --outdir outputs/micro"
+cmd         = "target/release/mangle examples/input.fasta --spec examples/micro_spec.csv --outdir outputs/micro"
 depends-on  = ["build"]
-description = "Default mangle run on examples/input.fasta with examples/micro_spec.tsv (writes to outputs/micro)"
+description = "Default mangle run on examples/input.fasta with examples/micro_spec.csv (writes to outputs/micro)"
 
 [tasks.example_pansn]
-cmd         = "target/release/mangle examples/panSN_input.fasta --spec examples/micro_spec.tsv --outdir outputs/pansn"
+cmd         = "target/release/mangle examples/panSN_input.fasta --spec examples/micro_spec.csv --outdir outputs/pansn"
 depends-on  = ["build"]
-description = "Run mangle on the PanSN-named, ploidy-2 examples/panSN_input.fasta with examples/micro_spec.tsv (writes to outputs/pansn)"
+description = "Run mangle on the PanSN-named, ploidy-2 examples/panSN_input.fasta with examples/micro_spec.csv (writes to outputs/pansn)"
 
 [tasks.plotspecific]
 cmd = "dnadotplot --revcompl --svg --window {{ window_size }} -o {{ output }} -1 {{ input1 }} -2 {{ input2 }}"

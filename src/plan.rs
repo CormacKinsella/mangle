@@ -9,14 +9,14 @@
 //! applied). Siblings never overlap, and children are placed independently of which of them end up active.
 
 use crate::io::Reference;
-use crate::spec::{Kind, Len, VarSpec};
+use crate::spec::{Freq, Kind, Len, VarSpec};
 use anyhow::{Result, bail};
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::collections::HashMap;
 
-const MAX_TRIES: usize = 20_000;
+const MAX_TRIES: usize = 1000;
 
 /// Where the bytes of a node's input region come from.
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +49,8 @@ pub struct Node {
     pub ref_pos: usize,
     /// Offset inside the nearest enclosing inserted sequence, if any.
     pub gen_off: Option<usize>,
+    /// Fraction of products carrying this variant (`mix` mode), as given in the spec.
+    pub freq: Freq,
 }
 
 impl Node {
@@ -89,11 +91,46 @@ fn base_at(nodes: &[Node], refs: &Reference, src: Src) -> u8 {
     }
 }
 
+/// Turn rows with `count` > 1 into individual variants, named `id_1`, `id_2`, ... (a count of 1 keeps the plain id).
+/// A child row names its parent row, and each of its copies goes on a different copy of that parent: one copy of the
+/// child picks one parent copy at random, `count` copies pick that many distinct parents (the spec check guarantees
+/// there are enough). No random draws are made unless a child has fewer copies than its parent, so specs without
+/// counts keep their exact output.
+fn expand(specs: &[VarSpec], rng: &mut ChaCha8Rng) -> Result<Vec<VarSpec>> {
+    let mut out: Vec<VarSpec> = Vec::new();
+    // row id (lowercase) -> ids of its expanded copies
+    let mut copies_of: HashMap<String, Vec<String>> = HashMap::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for s in specs {
+        let ids: Vec<String> = if s.count == 1 { vec![s.id.clone()] } else { (1..=s.count).map(|i| format!("{}_{i}", s.id)).collect() };
+        let parents: Vec<Option<String>> = match &s.parent {
+            None => vec![None; ids.len()],
+            Some(p) => {
+                let mut pool = copies_of[&p.to_ascii_lowercase()].clone();
+                if pool.len() > ids.len() {
+                    pool.shuffle(rng);
+                    pool.truncate(ids.len());
+                }
+                pool.into_iter().map(Some).collect()
+            }
+        };
+        for (id, parent) in ids.iter().zip(parents) {
+            if !seen.insert(id.to_ascii_lowercase()) {
+                bail!("variant '{id}' (from row '{}', count {}) clashes with another id", s.id, s.count);
+            }
+            out.push(VarSpec { id: id.clone(), parent, count: 1, ..s.clone() });
+        }
+        copies_of.insert(s.id.to_ascii_lowercase(), ids);
+    }
+    Ok(out)
+}
+
 pub fn resolve(specs: &[VarSpec], refs: &Reference, seed: u64, min_gap: usize) -> Result<Plan> {
     if refs.seqs.is_empty() {
         bail!("reference has no sequences");
     }
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
+    let specs = &expand(specs, &mut rng)?;
     let index: HashMap<String, usize> = specs.iter().enumerate().map(|(i, s)| (s.id.to_ascii_lowercase(), i)).collect();
 
     let mut nodes: Vec<Node> = Vec::with_capacity(specs.len());
@@ -125,6 +162,7 @@ pub fn resolve(specs: &[VarSpec], refs: &Reference, seed: u64, min_gap: usize) -
             alt: b'N',
             ref_pos: 0,
             gen_off: None,
+            freq: s.freq,
         });
     }
     for i in 0..nodes.len() {
@@ -200,11 +238,17 @@ fn place_top(
         }
         return Ok(());
     }
+    let tops = nodes.iter().filter(|n| n.parent.is_none()).count();
     bail!(
-        "could not place variant '{}' (len {}) without overlap after {} tries: reference too small or too crowded (see --min_gap)",
+        "could not place variant '{}' ({} {} bp, footprint {} bp + --min_gap {min_gap}) without overlap after {MAX_TRIES} random positions; \
+         {} of {tops} top-level variants were already placed on {total} bp of reference. The reference is too crowded for this catalogue: \
+         use fewer or shorter variants, a smaller --min_gap, or list the largest variants first in the spec (they are placed in spec order). \
+         If you think this run should fit, report the spec, reference size and --min_gap on GitHub (https://github.com/CormacKinsella/mangle/issues)",
         nodes[i].id,
+        nodes[i].kind.name(),
         nodes[i].len,
-        MAX_TRIES
+        fp,
+        foot.len(),
     )
 }
 

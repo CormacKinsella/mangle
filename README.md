@@ -12,7 +12,7 @@ It simulates `SNPs`, `indels`, `inversions`, `tandem duplications`, and `CNVs` a
 
 Unlike many simulators that produce a single mutated sequence, `mangle` outputs a **family of related sequences** that are ready for graph construction.
 
-Note that each product is based on the full input, so output can be over `n + 1` sequences in size. Keep this in mind for large input files and/or many variants. mangle estimates the total output size before writing anything and refuses to run above `--max_output_size` (default `10g`).
+It can be run in several modes and output targets, e.g. `--pggb` or `--cactus`, which produce input files for `pggb` and `minigraph-cactus` respectively.
 
 ## Quick start
 
@@ -22,20 +22,21 @@ Paths are relative to where you run it, so use the repo root or absolute paths:
 
 ```
 pixi run mangle --help
-pixi run mangle input.fa --spec spec.tsv
+pixi run mangle input.fa --spec spec.csv
 ```
 
 `pixi run mangle` depends on the `build` task (i.e. `cargo build --release`).
 
-`-s` or `--spec` is used to provide a variant catalogue. The [file](#variant-catalogue) should be a four-column `TSV` (the fifth column is optional):
+`-s` or `--spec` is used to provide a variant catalogue. The [file](#variant-catalogue) is a `CSV` with a header naming every column:
 
 ```
-id    type       length   parent    copies
-seq1  inversion  1000     .
-seq2  snp        1        seq1
-seq3  cnv        15       .         5
+id,type,length,parent,copies,count,freq
+seq1,inversion,1000,,,,
+seq2,snp,1,seq1,,,
+seq3,cnv,15,,5,,
+seq4,snp,,,,500,0.05-0.5
 
-# Note: in the parent column a full stop character denotes a top-level variant (no nesting)
+# Note: an empty parent cell means a top-level variant (no nesting). seq4 is 500 SNPs.
 ```
 
 ### Full installation
@@ -62,17 +63,19 @@ pixi run plotspecific <a.fa> <b.fa> <out.svg> [window]
 
 ## Variant catalogue
 
-A `TSV` file describing the variants to simulate, one variant per line. The header line is optional. A `#` starts a comment that runs to the end of the line (whole-line or after a variant), and is ignored.
+A `CSV` file describing the variants to simulate, one variant per line. An empty cell is a blank value (`.` is only accepted in the `parent` column, as a way to write "top-level"). A `#` starts a comment that runs to the end of the line (whole-line or after a variant), and is ignored.
 
-Column headers: `id type length parent copies`. If the first line is a header it must read exactly like this, though copies is optional.
+The first line must be a header naming every column: `id type length parent copies count freq`. They can come in any order and any case. A missing, repeated or unknown column is an error, and so is a row with a different number of cells than the header. Leave a cell empty when it does not apply (`copies` is only used by `cnv`; `parent`, `length`, `count` and `freq` are often blank).
 
 | column | meaning |
 |---|---|
-| `id` | Unique variant identifier (`[A-Za-z0-9_.-]`, cannot be `original`, `combined`, `.`, `-`, `0` or `none` (any case); `var1` and `Var1` are duplicates) |
+| `id` | Unique variant identifier (`[A-Za-z0-9_.-]`, cannot be `original`, `combined`, `.`, `-`, `0` or `none` (any case), or empty; `var1` and `Var1` are duplicates) |
 | `type` | Variant type (`snp` `ins` `del` `inv` `dup` `cnv`, long names like `inversion` work, and `snv` for `snp`) |
-| `length` | Variant length (exact or a range: `500`, `200-400`/`200..400`, suffixes `k/m/g`) |
-| `parent` | id of an enclosing variant (case ignored), or `.`, `-`, `0`, `none` (any case) for top-level. Parents must be declared first; `snp` and `del` cannot be parents |
+| `length` | Variant length, empty for `snp` (exact or a range: `500`, `200-400`/`200..400`, suffixes `k/m/g`) |
+| `parent` | id of an enclosing variant (case ignored). Leave empty or `.` for top-level. Parents must be declared first; `snp` and `del` cannot be parents |
 | `copies` | total copy number of the region, applies to `cnv` only (default 3, minimum 2, maximum 500), `dup` is always 2 |
+| `count` | how many variants this row stands for (default 1). They are named `id_1`, `id_2`, ... and each draws its own length from a range and its own position. A child row (one with a `parent`) names the parent row, and its copies go on different copies of that parent: a child with no count goes on one parent copy picked at random, a child with `count 2` on two different ones. A child's count cannot exceed its parent's |
+| `freq` | `mix` mode only: the fraction of products that carry the variant, `0.2` or a range `0.05-0.5` drawn per variant (above 0, at most 1). Blank: `--freq` if given, otherwise a skewed random draw (many rare variants, few common ones). Rounded to a whole number of products, but never below one, so every variant is carried by some product. A nested variant is only offered to products that carry its parent. Setting it in another mode is an error |
 
 What each type does: `snp` substitutes one base; `ins` inserts a random `ACGT` sequence of the given length; `del` removes
 the region; `inv` reverse-complements it; `dup` makes one extra tandem copy (2 copies in total); `cnv` makes `copies` tandem
@@ -84,37 +87,46 @@ Top-level variants avoid runs of `N`, and case (soft-masking) is preserved.
 
 `--mode` decides which combinations of the catalogue's variants become output sequences. Every output sequence contains a subset of a resolved variant catalogue (all random choices are drawn once), so a given variant will sit at the same place in every sequence that contains it, whichever mode you pick.
 
-### `cumulative` (default)
+The modes are named for the family tree they imply.
 
-Cumulative addition of variants, in catalogue order. It outputs the unmodified input first, then a product with the first catalogue line (`var1`), then one with `var1,var2`, then `var1,var2,var3`, etc.
+### `mix` (default)
+
+A population sharing variants in varied combinations (e.g. recombining organisms). `--products N` genomes are made (default 10, plus the unmodified input), and each variant goes to a random subset of them, `freq` of the products. So 10 variants can be shared in different combinations among 6 products, or 12. A nested variant only travels with its parent. Frequencies are honoured as requested (rounded to whole products), so with few variants or low frequencies some products may carry nothing and be plain copies of the input; `mangle.log` reports how many (`products_without_variants: 3 of 10`). `--freq` sets the frequency for variants whose `freq` cell is blank (`0.3`, or a range `0.05-0.5`).
+
+Unlike the other modes, the number of products does not depend on the number of variants: 500 SNPs in one row still give 10 products. The sharing is unlinked (each variant is placed on products independently), which is the simplest model of a recombining population: linkage disequilibrium is not accounted for.
+
+### `ladder`
+
+One lineage gaining changes over time (serial passage, tumour progression). Cumulative addition of variants, in catalogue order. It outputs the unmodified input first, then a product with the first catalogue line (`var1`), then one with `var1,var2`, then `var1,var2,var3`, etc.
 
 For a catalogue of `n` variants you get `n` products (plus the unmodified input, `product_0000`).
 
-### `single`
+### `star`
 
-Each variant on its own, in catalogue order. Since a nested variant needs its parent, these outputs will contain all the respective ancestors (a child of a child includes both the parent and the grandparent). Siblings and unrelated top-level variants are not combined.
+Independent lineages from one ancestor (a clonal outbreak). Each variant on its own, in catalogue order. Since a nested variant needs its parent, these outputs will contain all the respective ancestors (a child of a child includes both the parent and the grandparent). Siblings and unrelated top-level variants are not combined.
 
 For a catalogue of `n` variants you get `n` products (plus the unmodified input, `product_0000`).
 
 #### Example
 
 ```
-id    type       length  parent
-var1  inversion  1000    .
-var2  snp        .       var1
-var3  del        200     .
+id,type,length,parent,copies
+var1,inversion,1000,,
+var2,snp,,var1,
+var3,del,200,,
 ```
 
 | `--mode` | sequences written |
 |---|---|
-| `cumulative` | `product_0000` (unmodified), then products holding `var1`; `var1,var2`; `var1,var2,var3` |
-| `single` | `product_0000` (unmodified), then products holding `var1`; `var1,var2` (`var2` nested in `var1`); `var3` |
+| `mix` | `product_0000` (unmodified), then `--products` products, each with a random subset of `var1`, `var3` (`var2` only with `var1`), e.g. `var3`; `var1,var2`; `var1,var3`; ... |
+| `ladder` | `product_0000` (unmodified), then products holding `var1`; `var1,var2`; `var1,var2,var3` |
+| `star` | `product_0000` (unmodified), then products holding `var1`; `var1,var2` (`var2` nested in `var1`); `var3` |
 
 ## Size and safety limits
 
-Before writing anything, mangle computes the exact size of the FASTA it is about to produce: every sequence in the chosen `--mode`, including the unchanged input unless `--drop_input` is set, and counted twice when `--pggb` and `--cactus` are both given (products plus `pggb.fa`). `--zip` is not counted, so the estimate is an upper bound. If that exceeds `--max_output_size` (default `10g`, decimal `k/m/g` suffixes) it stops with an error and writes nothing. Raise the limit explicitly (e.g. `--max_output_size 200g`) when you really mean it. Truth files (BED, VCF, catalogue) are small and not counted. The estimate is printed when the run starts and saved in `mangle.log`.
+Each product is based on the full input, so output can be large, however `mangle` estimates the upper bound of the total output size before writing anything and refuses to run above `--max_output_size` (default `10g`).
 
-Separately, single variants are limited in how much they can add to the sequence, because each one is built in memory: `ins` and `dup` add their length, `cnv` adds length × (copies − 1), and the limit is 1 GB each (for a length range the top of the range is checked). These two limits (500 copies, 1 GB) are fixed. A spec may also have at most 100,000 variants, nested at most 10 levels deep, and before placing anything mangle checks that the top-level variants (plus `--min_gap`) could fit in the non-N bases of the reference at all.
+Individual variants are limited in how much they can add to the sequence, because each one is built in memory: `ins` and `dup` add their length, `cnv` adds length × (copies − 1), and the limit is 1 GB each (for a length range the top of the range is checked). These two limits (500 copies, 1 GB) are fixed. A spec may also have at most 10,000 variants (counting each row's `count`), `--products` is at most 100 and, in `mix` mode, variants × products is at most 250,000 (checked before anything is placed), nested at most 10 levels deep, the input FASTA at most 1,000 records and 20 MB per line, a variant gets 1,000 placement attempts (a run fails with a message saying how many variants were placed if the reference is too crowded; list large variants first in the spec if you need dense catalogues), and before placing anything mangle checks that the top-level variants (plus `--min_gap`) could fit in the non-N bases of the reference at all.
 
 ## Outputs
 
@@ -138,7 +150,7 @@ Each product is one **sample**, and a sample can have several haplotypes. There 
 **1. `--ploidy N` with an ordinary FASTA.** Mangle copies every input contig N times, one copy per haplotype. Each variant is placed on one haplotype only, picked at random (so every variant is heterozygous), and nested variants stay on their parent's haplotype. A haplotype that gets no variants is simply identical to the input. The number of variants is free to be above or below N.
 
 ```
-pixi run mangle -s spec.tsv --ploidy 2 input.fasta
+pixi run mangle -s spec.csv --ploidy 2 input.fasta
 ```
 
 **2. A PanSN-named FASTA, no flag.** Name the records `sample#haplotype#contig` and mangle reads the ploidy from the headers. The haplotypes can differ, as real ones do. Variants are again placed on one haplotype each.
@@ -235,7 +247,7 @@ Coordinates are in the **original reference frame**. A nested child is reported 
 ```
 Options:
   -s, --spec <SPEC>
-          Variant catalogue (TSV: id type length parent [copies])
+          Variant catalogue (CSV with a header naming every column: id, type, length, parent, copies, count, freq)
 
   -o, --outdir <OUTDIR>
           Output directory
@@ -251,10 +263,17 @@ Options:
           How variants are combined into output sequences
 
           Possible values:
-          - cumulative: Ladder: unmodified input, v1, v1+v2, v1+v2+v3, ... (spec order; parents always precede children)
-          - single:     Each variant on its own (plus its ancestors, since a nested variant needs its parent)
+          - mix:    A population with freely mixing variants, e.g. recombining organisms. Makes `--products` outputs, with each variant carried by a fraction of them (its `freq`). A nested variant must travel with its parent. Linkage disequilibrium is not (yet) accounted for
+          - ladder: One lineage gaining changes over time, e.g. serial passage or tumour progression: unmodified input, v1, v1+v2, v1+v2+v3, ... (spec order; parents always precede children)
+          - star:   Independent lineages from one ancestor, e.g. a clonal outbreak: each variant on its own (plus its ancestors, since a nested variant needs its parent)
           
-          [default: cumulative]
+          [default: mix]
+
+      --products <PRODUCTS>
+          Number of products (genomes) to make, not counting the unmodified input. Only for --mode mix
+
+      --freq <FREQ>
+          Fraction of products carrying each variant whose `freq` cell is blank: a number in (0,1] or a range such as 0.05-0.5 (default: a skewed random draw, many rare variants and few common). Only for --mode mix
 
       --allow_overwrite
           Allow writing into an output directory that already has files in it
@@ -275,8 +294,7 @@ Options:
           BGZF-compress (.gz) every FASTA written (products and pggb.fa)
 
       --ploidy <PLOIDY>
-          Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
-          (sample#hap#contig) sets its own ploidy from its headers, and this must match it if given
+          Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
 
       --min_gap <MIN_GAP>
           Minimum distance between top-level variants (bp)

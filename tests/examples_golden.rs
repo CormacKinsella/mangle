@@ -1,4 +1,4 @@
-//! Byte-level check of every file mangle writes for `examples/`, in both modes (a `--vcf` run plus the `pggb.fa` of a `--pggb` run).
+//! Byte-level check of every file mangle writes for `examples/`, in each mode (a `--vcf --cactus` run plus the `pggb.fa` of a `--pggb` run).
 //! Each output file is pinned by name and md5 (mangle.log is skipped: it holds a timestamp). The example
 //! inputs are pinned too, so a failure is clearly either "inputs edited" or "output changed".
 //! If a change to the output is intended, replace the lists below with the "actual" listing the failure prints.
@@ -16,7 +16,18 @@ fn listing(dir: &Path) -> Vec<String> {
         .filter(|n| n != "mangle.log")
         .collect();
     names.sort();
-    names.iter().map(|n| format!("{n} {}", md5_hex(&dir.join(n)))).collect()
+    // The Cactus seqfile holds absolute paths into the (per-process) output directory: hash it with that prefix masked.
+    let root = std::fs::canonicalize(dir).unwrap().display().to_string();
+    names
+        .iter()
+        .map(|n| match n.as_str() {
+            "cactus_seqfile.txt" => {
+                let text = std::fs::read_to_string(dir.join(n)).unwrap().replace(&root, "<out>");
+                format!("{n} {:x}", md5::compute(text))
+            }
+            _ => format!("{n} {}", md5_hex(&dir.join(n))),
+        })
+        .collect()
 }
 
 /// Runs mangle with `extra` flags and returns the listing of what it wrote.
@@ -30,7 +41,7 @@ fn run_with(mode: &str, extra: &[&str]) -> Vec<String> {
         .arg("-o")
         .arg(&out)
         .arg("-s")
-        .arg(ex.join("variant_spec.tsv"))
+        .arg(ex.join("variant_spec.csv"))
         .arg(ex.join("input.fasta"))
         .output()
         .unwrap();
@@ -42,7 +53,7 @@ fn run_with(mode: &str, extra: &[&str]) -> Vec<String> {
 
 /// Normal run (with VCFs) plus the `pggb.fa` of a `--pggb` run, which must not write per-product FASTAs.
 fn run_mode(mode: &str) -> Vec<String> {
-    let mut got = run_with(mode, &["--vcf"]);
+    let mut got = run_with(mode, &["--vcf", "--cactus"]);
     let pggb = run_with(mode, &["--pggb"]);
     assert!(pggb.iter().all(|l| !l.starts_with("product_")), "--pggb alone wrote products: {pggb:?}");
     got.extend(pggb.into_iter().filter(|l| l.starts_with("pggb.fa ")));
@@ -58,26 +69,32 @@ fn check(what: &str, got: Vec<String>, want: &[&str]) {
 fn example_inputs_unchanged() {
     let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
     let got: Vec<String> =
-        ["input.fasta", "panSN_input.fasta", "variant_spec.tsv"].iter().map(|n| format!("{n} {}", md5_hex(&ex.join(n)))).collect();
+        ["input.fasta", "panSN_input.fasta", "variant_spec.csv"].iter().map(|n| format!("{n} {}", md5_hex(&ex.join(n)))).collect();
     check("example inputs", got, INPUTS);
 }
 
 #[test]
-fn examples_cumulative_output_is_byte_identical() {
-    check("cumulative output", run_mode("cumulative"), CUMULATIVE);
+fn examples_ladder_output_is_byte_identical() {
+    check("ladder output", run_mode("ladder"), LADDER);
 }
 
 #[test]
-fn examples_single_output_is_byte_identical() {
-    check("single output", run_mode("single"), SINGLE);
+fn examples_mix_output_is_byte_identical() {
+    check("mix output", run_mode("mix"), MIX);
+}
+
+#[test]
+fn examples_star_output_is_byte_identical() {
+    check("star output", run_mode("star"), STAR);
 }
 
 const INPUTS: &[&str] = &[
     "input.fasta 4a3d92312afbdaae3b031de493f4fdae",
     "panSN_input.fasta 858d72b37536f3b114d29ba266b72921",
-    "variant_spec.tsv bcef94a9dbd028453c3dce64f960d5b2",
+    "variant_spec.csv d2faddd542b6c2453c11ef5c20726397",
 ];
-const CUMULATIVE: &[&str] = &[
+const LADDER: &[&str] = &[
+    "cactus_seqfile.txt 44774220cdd2468ac242ed703b49523b",
     "pggb.fa 9fc24a07c077b0472fe1b7e84045b495",
     "product_0000.fa 99148d1c661f9394ee201568dbd08c74",
     "product_0001.fa 9f38764a59f3aca218ad57b61d7bb53d",
@@ -98,7 +115,30 @@ const CUMULATIVE: &[&str] = &[
     "resolved_catalogue.tsv 8af5d5f3471488b45543ebb5ca42c917",
     "variants.bed a31287fab0ac5774127750c475048fbe",
 ];
-const SINGLE: &[&str] = &[
+const MIX: &[&str] = &[
+    "cactus_seqfile.txt 202c4ee0c6168d4424ea39a5971bd157",
+    "pggb.fa f63f64259d3c82572988da9fdf175041",
+    "product_0000.fa 99148d1c661f9394ee201568dbd08c74",
+    "product_0001.fa f77bd8a336020707638ee144bc3fd670",
+    "product_0002.fa 15ff4221f987f94f05882781a1018424",
+    "product_0003.fa b94b5947156d26193c50fa6a0e3a1cba",
+    "product_0003.vcf 81ad855a861eacf939b68f61ef73e6b4",
+    "product_0004.fa c4846134e3106714dcc063287617005a",
+    "product_0004.vcf b9f4095a694078e4ed93e5b051643c71",
+    "product_0005.fa b611160a4310c900f66e0404fa6b9e4d",
+    "product_0006.fa c949d9d718631cb6f0d77c0193336e48",
+    "product_0006.vcf 193a5fe1fe58e4916de13b7b6756e7b8",
+    "product_0007.fa 7b4a68f7d03c42e50640a4b8bcd882c3",
+    "product_0008.fa 48a372b82fa0353868557530e30a6f4a",
+    "product_0009.fa 1416ca45111a6c1e18c490081fddf6de",
+    "product_0009.vcf d5c5fe4ebc73fdca58c48b5452aeab65",
+    "product_0010.fa 32f59a1ee53c1a4b2e653050d7102377",
+    "products.tsv 3b047b709a4b5f8ea45516f6fcd2c225",
+    "resolved_catalogue.tsv 8af5d5f3471488b45543ebb5ca42c917",
+    "variants.bed a31287fab0ac5774127750c475048fbe",
+];
+const STAR: &[&str] = &[
+    "cactus_seqfile.txt 44774220cdd2468ac242ed703b49523b",
     "pggb.fa 692349847fa3cee987a69916b2b1c6bf",
     "product_0000.fa 99148d1c661f9394ee201568dbd08c74",
     "product_0001.fa 9f38764a59f3aca218ad57b61d7bb53d",

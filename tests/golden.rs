@@ -9,7 +9,7 @@ fn seed_42_gives_pinned_plan() {
     // reference built without the RNG, so only the plan's randomness is under test
     let seq: String = (0..3000usize).map(|i| b"ACGT"[(i * i / 7 + i) % 4] as char).collect();
     let refs = Reference::from_pairs(&[("chr1", &seq)]);
-    let spec = parse_spec("a inv 100-300 .\nb snp . a\nc del 50 .\nd ins 20 .\n").unwrap();
+    let spec = parse_spec("id,type,length,parent,copies,count,freq\na,inv,100-300,,,,\nb,snp,,a,,,\nc,del,50,,,,\nd,ins,20,,,,\n").unwrap();
     let plan = resolve(&spec, &refs, 42, 10).unwrap();
     let got: Vec<String> = plan
         .nodes

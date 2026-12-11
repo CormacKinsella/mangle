@@ -143,7 +143,7 @@ fn ranges(pos: &[usize]) -> String {
 }
 
 /// Which variants each product contains. Ids when every product has at most `MAX_LISTED_IDS` variants,
-/// otherwise 1-based row numbers of `resolved_catalogue.tsv` as ranges (a cumulative ladder stays one range per row).
+/// otherwise 1-based row numbers of `resolved_catalogue.tsv` as ranges (a ladder stays one range per row).
 pub fn write_products(w: &mut impl Write, plan: &Plan, refs: &Reference, sets: &[OutSet]) -> Result<()> {
     let by_id = sets.iter().all(|s| s.active.iter().filter(|&&a| a).count() <= MAX_LISTED_IDS);
     writeln!(w, "product\tn_variants\tlength\t{}", if by_id { "variants" } else { "variant_rows" })?;

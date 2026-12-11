@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use mangle::io::{FastaWriter, Out, read_fasta};
 use mangle::limits::{self, OutputShape};
-use mangle::sets::{Mode, build_sets};
+use mangle::sets::{DEFAULT_PRODUCTS, MAX_PRODUCTS, MixParams, Mode, build_sets};
 use mangle::{apply, plan, spec, truth};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -15,18 +15,18 @@ const MAX_PLOIDY: u32 = 12;
 ///
 /// Given a variant catalogue, positions are drawn by a seeded RNG; as are lengths when provided as a range (e.g. 200-400), e.g.:
 ///
-///   id    type       length  parent
-///   var1  inv        1000    .
-///   var2  snp        1       var1
+///   id,type,length,parent,copies,count,freq
+///   var1,inv,1000,,,,
+///   var2,snp,1,var1,,,
 ///
-/// gives three sequences by default: the unmodified input, var1, var1+var2.
+/// gives by default (`--mode mix`) the unmodified input and 10 products that each carry a random subset of the variants.
 #[derive(Parser, Debug)]
 #[command(version, about, verbatim_doc_comment, before_help = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION")))]
 struct Args {
     /// Input FASTA (one or more records)
     input: PathBuf,
 
-    /// Variant catalogue (TSV: id type length parent [copies])
+    /// Variant catalogue (CSV with a header naming every column: id, type, length, parent, copies, count, freq)
     #[arg(short, long)]
     spec: PathBuf,
 
@@ -39,8 +39,16 @@ struct Args {
     seed: u64,
 
     /// How variants are combined into output sequences
-    #[arg(long, value_enum, default_value_t = Mode::Cumulative)]
+    #[arg(long, value_enum, default_value_t = Mode::Mix)]
     mode: Mode,
+
+    /// Number of products (genomes) to make, not counting the unmodified input. Only for --mode mix.
+    #[arg(long)]
+    products: Option<usize>,
+
+    /// Fraction of products carrying each variant whose `freq` cell is blank: a number in (0,1] or a range such as 0.05-0.5 (default: a skewed random draw, many rare variants and few common). Only for --mode mix.
+    #[arg(long, value_parser = |s: &str| spec::parse_freq(s).map_err(|e| e.to_string()))]
+    freq: Option<spec::Freq>,
 
     /// Allow writing into an output directory that already has files in it
     #[arg(long = "allow_overwrite", alias = "allow-overwrite")]
@@ -67,7 +75,7 @@ struct Args {
     zip: bool,
 
     /// Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
-    /// (sample#hap#contig) sets its own ploidy from its headers, and this must match it if given. Maximum 12
+    /// (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=MAX_PLOIDY as i64))]
     ploidy: Option<u32>,
 
@@ -144,8 +152,24 @@ fn main() -> Result<()> {
     if ploidy > MAX_PLOIDY as usize {
         bail!("the input has {ploidy} haplotypes; mangle supports at most {MAX_PLOIDY}");
     }
+    if a.mode != Mode::Mix {
+        if a.products.is_some() || a.freq.is_some() {
+            bail!("--products and --freq only apply to --mode mix");
+        }
+        if let Some(s) = specs.iter().find(|s| s.freq != spec::Freq::Unset) {
+            bail!("variant '{}' has a freq, which only applies to --mode mix", s.id);
+        }
+    }
+    let products = a.products.unwrap_or(DEFAULT_PRODUCTS);
+    if !(1..=MAX_PRODUCTS).contains(&products) {
+        bail!("--products must be between 1 and {MAX_PRODUCTS}");
+    }
+    if a.mode == Mode::Mix {
+        limits::check_mix_cells(specs.iter().map(|s| s.count).sum(), products)?;
+    }
     let plan = plan::resolve(&specs, &refs, a.seed, a.min_gap)?;
-    let sets = build_sets(&plan, a.mode, a.drop_input);
+    let mix = MixParams { products, freq: a.freq.unwrap_or(spec::Freq::Unset), seed: a.seed };
+    let sets = build_sets(&plan, a.mode, a.drop_input, &mix);
     // Size check before anything is written. Haplotypes are records in `refs`, so no extra multiplier.
     // Per-product FASTAs: always, except for pggb alone (it only needs pggb.fa). Cactus needs them.
     let products = !a.pggb || a.cactus;
@@ -198,6 +222,13 @@ fn main() -> Result<()> {
         writeln!(l, "ploidy: {ploidy}")?;
         writeln!(l, "seed: {}", a.seed)?;
         writeln!(l, "mode: {:?}", a.mode)?;
+        if a.mode == Mode::Mix {
+            writeln!(l, "n_products: {}", mix.products)?;
+            writeln!(l, "freq: {}", a.freq.map_or("skewed random".to_string(), |f| format!("{f:?}")))?;
+            // the unmodified input (first set, unless dropped) is not one of the mixed products
+            let empty = sets.iter().skip(usize::from(!a.drop_input)).filter(|s| !s.active.iter().any(|&x| x)).count();
+            writeln!(l, "products_without_variants: {empty} of {}", mix.products)?;
+        }
         writeln!(l, "drop_input: {}", a.drop_input)?;
         writeln!(l, "min_gap: {}", a.min_gap)?;
         writeln!(l, "vcf: {}", a.vcf)?;

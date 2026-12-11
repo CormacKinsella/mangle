@@ -16,11 +16,22 @@ pub const MAX_CNV_COPIES: usize = 500;
 /// in memory; revisit if copies are ever streamed instead.
 pub const MAX_VARIANT_GROWTH: u64 = 1_000_000_000;
 
-/// Most variants (spec rows) in one run. Fixed value, keeps placement fast. Revisit as rows x count once counts exist.
-pub const MAX_VARIANTS: usize = 100_000;
+/// Most variants in one run, counting each row's `count` (a row with no count is 1). Fixed value, keeps placement fast.
+pub const MAX_VARIANTS: usize = 10_000;
+
+/// Most variants x products in `mix` mode (the table of who carries what). Fixed value; checked before any placement.
+pub const MAX_MIX_CELLS: usize = 250_000;
 
 /// Deepest nesting allowed (a top-level variant is level 1). Fixed value, because realise recurses once per level.
 pub const MAX_NEST_DEPTH: usize = 10;
+
+/// Refuse a `mix` run whose variants x products is too large.
+pub fn check_mix_cells(variants: usize, products: usize) -> Result<()> {
+    if variants.saturating_mul(products) > MAX_MIX_CELLS {
+        bail!("{variants} variants x {products} products is over the limit of {MAX_MIX_CELLS}; reduce the variants or --products");
+    }
+    Ok(())
+}
 
 /// Bases a variant adds to the sequence: `ins` and `dup` add their length, `cnv` adds `len x (copies-1)`.
 pub fn variant_growth(kind: Kind, len: usize, copies: usize) -> u64 {

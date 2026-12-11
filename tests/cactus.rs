@@ -5,11 +5,12 @@ use std::process::{Command, Output};
 fn run(extra: &[&str], out: &Path) -> Output {
     let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
     Command::new(env!("CARGO_BIN_EXE_mangle"))
+        .args(["--mode", "ladder"])
         .args(extra)
         .arg("-o")
         .arg(out)
         .arg("-s")
-        .arg(ex.join("micro_spec.tsv"))
+        .arg(ex.join("micro_spec.csv"))
         .arg(ex.join("input.fasta"))
         .output()
         .unwrap()
