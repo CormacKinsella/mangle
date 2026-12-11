@@ -1,10 +1,10 @@
-mangle is a simple rust tool for simulating types of structural variation.
+mangle is a rust tool for simulating types of structural variation.
 
 It is intended for producing haplotypes for downstream pangenome construction, as a support tool in prototyping/troubleshooting pangenome related tasks/applications.
 
 Call: `mangle [--args] -s <spec.tsv> <input.fasta>`. Details, flags and semantics live in README.md and `mangle --help`;
 don't duplicate them here. Build/test with `pixi run build` / `pixi run test` (Rust comes via pixi).
-Outstanding work lives in `todo.md` *untracked*; release notes in `CHANGELOG.md`.
+Outstanding work lives in `agenda.md` *untracked*; release notes in `CHANGELOG.md`.
 
 ## Code layout (library crate + thin `main.rs`)
 `spec.rs` parse/validate the TSV -> `plan.rs` draw every random choice once -> `sets.rs` pick which subsets become
