@@ -9,9 +9,8 @@ Outstanding work lives in `agenda.md` *untracked*; release notes in `CHANGELOG.m
 ## Code layout (library crate + thin `main.rs`)
 `spec.rs` parse/validate the CSV -> `plan.rs` draw every random choice once -> `sets.rs` pick which subsets become
 products -> `limits.rs` size/safety checks (run before anything is written) -> `apply.rs` build each product and
-stream it -> `io.rs` FASTA read/write -> `truth.rs` resolved catalogue, products.tsv, BED, VCF. Tests are in `tests/`
-(`golden.rs` pins exact output for a fixed seed, `limits.rs`, `nesting.rs`). `scripts/` holds the dotplot and
-product_variants helpers used by pixi tasks.
+stream it -> `io.rs` FASTA read/write -> `truth.rs` resolved catalogue, products.tsv, BED, VCF; `plot.rs` dotplots for `--plot` (k-mer index, density matrices, SVG/PNG, multi-contig). Tests are in `tests/`
+(`golden.rs` pins exact output for a fixed seed, `limits.rs`, `nesting.rs`). `scripts/` holds the product_variants helper used by a pixi task.
 
 ## Coding assistant rules
 - when making a change to code, document it succintly and with minimal jargon under the relevant release tag in CHANGELOG (tag is the active git branch)
@@ -39,6 +38,7 @@ product_variants helpers used by pixi tasks.
 - a VCF per product is opt-in via the plain flag `--vcf` and never written for the unmodified `product_0000`
 - `--cactus` adds a Cactus v4 seqfile. Per the current (v4) Cactus docs (doc/pangenome.md, "Sample Names"), a haploid sample/reference is just the name; diploid/polyploid samples are `SAMPLE#HAPLOTYPE` (`product_0001#1`, `product_0001#2`), one seqfile line and one FASTA per haplotype. The old `SAMPLE.HAPLOTYPE` form is only a deprecated backward-compat reading, so don't use it.
 - Ploidy above 1 writes one FASTA per haplotype, `product_NNNN_hH.fa` (ploidy 1 stays `product_NNNN.fa`); pggb.fa holds everything
+- `--plot` (opt-in, plain flag) writes `plots/<product>[_hH].svg`, one per haplotype (input haplotype on x, product haplotype on y), origin bottom-left; `--truth_overlay` implies it and shades only the variants that product carries; plot length limit is checked up front.
 - `--zip` BGZF-compresses every FASTA written
 - `--pggb` writes pggb.fa instead of the per-product FASTAs (both if `--cactus` is also given)
 - Boolean options are plain flags, not `--x true/false`.

@@ -3,7 +3,7 @@ use clap::Parser;
 use mangle::io::{FastaWriter, Out, read_fasta};
 use mangle::limits::{self, OutputShape};
 use mangle::sets::{DEFAULT_PRODUCTS, MAX_PRODUCTS, MixParams, Mode, build_sets};
-use mangle::{apply, plan, spec, truth};
+use mangle::{apply, plan, plot, spec, truth};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -74,6 +74,23 @@ struct Args {
     #[arg(long)]
     zip: bool,
 
+    /// Also write a dotplot of every product against the input, one SVG per haplotype (plots/<product>.svg; multi-contig aware)
+    #[arg(long)]
+    plot: bool,
+
+    /// Shade the true position of variants on each plot (implies --plot)
+    ///
+    /// mangle knows the ground truth of where it placed each variant on the input genome. A dotplot is an independent measurement,
+    /// computed from the sequences alone. A truth overlay draws the known answer on top of the measured picture, so you can confirm
+    /// the plot replicates what was actually simulated. Shown as grey bars on the x (input) axis; variants inside
+    /// inserted sequence have no input coordinate and are not shown.
+    #[arg(long = "truth_overlay", alias = "truth-overlay")]
+    truth_overlay: bool,
+
+    /// Pixels along the longer axis of each plot
+    #[arg(long = "plot_size", alias = "plot-size", default_value_t = 1000, value_parser = clap::value_parser!(u32).range(100..=5000))]
+    plot_size: u32,
+
     /// Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
     /// (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=MAX_PLOIDY as i64))]
@@ -121,7 +138,8 @@ fn parse_line_width(s: &str) -> Result<usize, String> {
 }
 
 fn main() -> Result<()> {
-    let a = Args::parse();
+    let mut a = Args::parse();
+    a.plot |= a.truth_overlay; // the overlay is part of the plots
     // Refuse early (before anything is read or written) rather than mix new output with old files.
     if !a.allow_overwrite && a.outdir.exists() {
         let has_files = a.outdir.read_dir().with_context(|| format!("reading output directory {}", a.outdir.display()))?.next().is_some();
@@ -175,6 +193,13 @@ fn main() -> Result<()> {
     let products = !a.pggb || a.cactus;
     let shape = OutputShape { products, pggb: a.pggb, line_width: a.line_width };
     let est_bytes = limits::check_output_size(&plan, &refs, &sets, &shape, a.max_output_size)?;
+    if a.plot {
+        // refuse before writing: the input and every product that will be plotted must fit the plot limit
+        plot::check_len(refs.seqs.iter().map(Vec::len).sum(), "the input")?;
+        for s in sets.iter().filter(|s| s.active.iter().any(|&x| x)) {
+            plot::check_len((0..refs.seqs.len()).map(|ci| apply::contig_len(&plan, &refs, &s.active, ci)).sum(), &s.name)?;
+        }
+    }
     fs::create_dir_all(&a.outdir)?;
     // One FASTA per haplotype above ploidy 1 (`product_0001_h1.fa`), so each file is a single haplotype assembly.
     let hap_ids: Vec<usize> = refs.haps.iter().copied().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
@@ -235,6 +260,15 @@ fn main() -> Result<()> {
         writeln!(l, "pggb: {}", a.pggb)?;
         writeln!(l, "cactus: {}", a.cactus)?;
         writeln!(l, "zip: {}", a.zip)?;
+        writeln!(l, "plot: {}", a.plot)?;
+        if a.plot {
+            writeln!(l, "truth_overlay: {}", a.truth_overlay)?;
+            writeln!(l, "plot_size: {}", a.plot_size)?;
+            // a product with no active variant is identical to the input, so it is not plotted (this includes product_0000)
+            let differing = sets.iter().filter(|s| s.active.iter().any(|&x| x)).count();
+            writeln!(l, "plot_products_plotted: {differing} (differs from the input; one SVG per haplotype)")?;
+            writeln!(l, "plot_products_skipped: {} (identical to the input)", sets.len() - differing)?;
+        }
         writeln!(l, "line_width: {}", a.line_width)?;
         writeln!(l, "outdir: {}", a.outdir.display())?;
         writeln!(l, "max_output_size: {}", a.max_output_size)?;
@@ -308,8 +342,40 @@ fn main() -> Result<()> {
     if let Some(c) = pggb_out {
         c.finish()?;
     }
+    if a.plot {
+        write_plots(&a.outdir.join("plots"), &plan, &refs, &sets, a.plot_size as usize, a.truth_overlay, &hap_file)?;
+    }
     for c in [&cactus_cmd, &pggb_cmd].into_iter().flatten() {
         eprintln!("\n{c}");
+    }
+    Ok(())
+}
+
+/// One dotplot per product haplotype that differs from the input: that haplotype of the input (all its contigs) on x,
+/// the same haplotype of the product on y, with `overlay`, the variants the product carries shaded on x. Named like the haplotype's FASTA.
+fn write_plots(dir: &Path, plan: &plan::Plan, refs: &mangle::io::Reference, sets: &[mangle::sets::OutSet], size: usize, overlay: bool, file: &dyn Fn(&str, usize) -> String) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let haps: std::collections::BTreeSet<usize> = refs.haps.iter().copied().collect();
+    for s in sets.iter().filter(|s| s.active.iter().any(|&v| v)) {
+        for &h in &haps {
+            let cs: Vec<usize> = (0..refs.seqs.len()).filter(|&ci| refs.haps[ci] == h).collect();
+            let x: Vec<plot::Contig> = cs.iter().map(|&ci| (refs.names[ci].as_str(), refs.seqs[ci].as_slice())).collect();
+            // original-frame spans of the variants on this haplotype (the rows of variants.bed), on the concatenated x axis
+            let starts: Vec<usize> = cs.iter().scan(0, |at, &ci| Some(std::mem::replace(at, *at + refs.seqs[ci].len()))).collect();
+            // only variants this product carries, and only with `--truth_overlay`
+            let x_marks = plan
+                .nodes
+                .iter()
+                .zip(&s.active)
+                .filter(|&(n, &on)| overlay && on && n.gen_off.is_none())
+                .filter_map(|(n, _)| cs.iter().position(|&ci| ci == n.contig).map(|k| (starts[k] + n.ref_pos, starts[k] + n.ref_pos + n.span(), k)))
+                .collect();
+            let seqs: Vec<Vec<u8>> = cs.iter().map(|&ci| apply::render_contig_vec(plan, refs, &s.active, ci)).collect();
+            let y: Vec<plot::Contig> = cs.iter().zip(&seqs).map(|(&ci, q)| (refs.names[ci].as_str(), q.as_slice())).collect();
+            let p = plot::compute(&x, &y, &plot::Options { size, x_marks, ..Default::default() })?;
+            let name = file(&s.name, h);
+            fs::write(dir.join(format!("{name}.svg")), p.svg("input", &name)?)?;
+        }
     }
     Ok(())
 }

@@ -1,0 +1,3 @@
+# Licence policy for dependencies: `pixi run deny`
+[licenses]
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "Zlib", "Unicode-3.0", "0BSD", "BSD-2-Clause"]

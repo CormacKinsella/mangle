@@ -51,15 +51,16 @@ Re-run the `cargo install` line after changing the source to update the installe
 
 ## Quick visualisation of outputs
 
-The tool [dnadotplot](https://github.com/quadram-institute-bioscience/dnadotplot) is provided in the `pixi` environment along with tasks to run it.
+Add `--plot` to a normal run and every product that differs from the input gets a dotplot SVG in `<outdir>/plots/` (axes, contig labels, legend, embedded density image), one per haplotype, named like its FASTA (`product_0001.svg`, or `product_0001_h1.svg`, `product_0001_h2.svg` above ploidy 1). Haplotype H of the input (all its contigs) is on x and the same haplotype of the product on y; the origin is bottom-left on both axes, so unchanged sequence is a diagonal running bottom-left to top-right.
 
-```
-# all pairwise plots of the products in outputs/ -> plots/<A>_vs_<B>.svg
-pixi run plots [input_dir=outputs] [output_dir=plots] [window_size=7]
-
-# one pair; only the first record of each file is plotted
-pixi run plotspecific <a.fa> <b.fa> <out.svg> [window]
-```
+- **Colours:** blue = same strand, vermillion = reverse complement, so an inversion is a vermillion anti-diagonal block. Darker = more k-mer hits in that pixel.
+- **Multi-contig input:** all contigs of x are compared with all contigs of y (one panel per pair). Boundaries are dashed lines across the plot and ticks in a label band beside each axis, which makes inserts beyond contig 1 and cross-contig moves easy to spot. Tick positions are bp along the contigs laid end to end. Contigs are labelled by their truth names (`chr1_hap2` above ploidy 1).
+- **Labels:** a contig name is printed in full if it fits its span; otherwise its last `#` field, then without a leading `chr`, then truncated with `…`, then its 1-based number, and if even that does not fit, nothing.
+- **Matching:** exact shared k-mers on either strand (k is chosen from the sequence length, 10-24), skipping k-mers with an N. Short or diverged matches (below k) are not shown, and k-mers seen over 1,000 times in the input are ignored. The footer of the SVG gives k and bp per pixel.
+- `--plot_size` sets the pixels along the longer axis (default 1000, range 100-5000); one pixel is never less than 1 bp. Each plotted sequence set is limited to 100 Mbp, checked before anything is written.
+- Only products that differ from the input are plotted (a product with no variants, including `product_0000`, is identical to it). `mangle.log` records `plot_products_plotted` and `plot_products_skipped`.
+- **Truth overlay (`--truth_overlay`, implies `--plot`):** mangle knows exactly where it put every variant, and `variants.bed` lists each one with its coordinates on the input genome. That is the ground truth. A dotplot is an independent measurement computed from the sequences alone. The overlay draws the known answer on top, as grey bars on the x (input) axis at the spans of the variants *that product carries* (overlaps, such as a nested variant, look darker), so you can check the plot shows what was simulated. Variants inside inserted sequence have no input coordinate and are not shown; a child of a `dup`/`cnv` is shown at its parent's original copy, as in `variants.bed`. Each bar covers only the rows of its own contig, so on multi-contig plots it stays within that contig's panel row. Nothing is drawn on the y (product) axis.
+- Output is deterministic.
 
 ## Variant catalogue
 
@@ -140,8 +141,9 @@ Individual variants are limited in how much they can add to the sequence, becaus
 | `pggb.fa` | only with `--pggb` | every output sequence (including `product_0000`, unless `--drop_input`) in one multi-sample FASTA, ready for [pggb](https://github.com/pangenome/pggb); with `--pggb` alone this replaces the per-product FASTAs. The `pggb` command is printed and saved in `mangle.log` |
 | `cactus_seqfile.txt` | only with `--cactus` | Minigraph-Cactus (v4) seqfile: one `product_NNNN<TAB>/absolute/path/product_NNNN.fa` line per product (per haplotype above ploidy 1: `product_NNNN#1<TAB>.../product_NNNN_h1.fa`, ...). The `cactus-pangenome` command (with `--reference` set to the first product (its first haplotype above ploidy 1), i.e. the unmodified input unless `--drop_input`) is printed and saved in `mangle.log` |
 | `PRODUCT.vcf` | only with `--vcf` | truth VCF for each product |
+| `plots/PRODUCT.svg` | only with `--plot` | dotplot of each product against the input (see "Quick visualisation of outputs") |
 
-`--zip` BGZF-compresses every FASTA written. BGZF is compatible with gzip, pggb, and minigraph-cactus (if using --cactus, the seqfile will point at the `.gz` files). The dotplot tasks only read plain `.fa` files.
+`--zip` BGZF-compresses every FASTA written. BGZF is compatible with gzip, pggb, and minigraph-cactus (if using --cactus, the seqfile will point at the `.gz` files).
 
 ## Ploidy
 
@@ -166,7 +168,7 @@ Without `--ploidy` and with plain names, nothing changes: one haplotype, written
 
 In the truth files (`variants.bed`, `resolved_catalogue.tsv`, VCFs) a variant's contig is `CONTIG_hapN` when ploidy is above 1, so you can tell which haplotype carries it, and its position is in that haplotype's own coordinates. `products.tsv` lengths add up all haplotypes. Output size grows with ploidy, and `--max_output_size` counts it.
 
-With ploidy above 1 each haplotype is written to its own file (`product_0001_h1.fa`, `product_0001_h2.fa`), holding that haplotype of every contig, so each file is a single assembly for dotplots and Cactus. `pggb.fa` still holds everything.
+With ploidy above 1 each haplotype is written to its own file (`product_0001_h1.fa`, `product_0001_h2.fa`), holding that haplotype of every contig, so each file is a single assembly for Cactus. `pggb.fa` still holds everything.
 
 Ploidy is limited to 12 (about the most seen in animals); more is refused, from `--ploidy` or from PanSN headers.
 
@@ -251,12 +253,12 @@ Options:
 
   -o, --outdir <OUTDIR>
           Output directory
-          
+
           [default: outputs]
 
       --seed <SEED>
           RNG seed (same seed + same inputs => identical output)
-          
+
           [default: 42]
 
       --mode <MODE>
@@ -293,22 +295,35 @@ Options:
       --zip
           BGZF-compress (.gz) every FASTA written (products and pggb.fa)
 
+      --plot
+          Also write a dotplot of every product against the input, one SVG per haplotype (plots/<product>.svg; multi-contig aware)
+
+      --truth_overlay
+          Shade the true position of variants on each plot (implies --plot)
+
+          mangle knows the ground truth of where it placed each variant on the input genome. A dotplot is an independent measurement, computed from the sequences alone. A truth overlay draws the known answer on top of the measured picture, so you can confirm the plot replicates what was actually simulated. Shown as grey bars on the x (input) axis; variants inside inserted sequence have no input coordinate and are not shown.
+
+      --plot_size <PLOT_SIZE>
+          Pixels along the longer axis of each plot
+
+          [default: 1000]
+
       --ploidy <PLOIDY>
           Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
 
       --min_gap <MIN_GAP>
           Minimum distance between top-level variants (bp)
-          
+
           [default: 10]
 
       --max_output_size <MAX_OUTPUT_SIZE>
           Refuse to run if the FASTA output would exceed this size (suffixes k/m/g, decimal)
-          
+
           [default: 10g]
 
       --line_width <LINE_WIDTH>
           FASTA line width (60-80)
-          
+
           [default: 70]
 
   -h, --help

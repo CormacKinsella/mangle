@@ -9,13 +9,14 @@ requires-pixi = ">=0.86"
 [dependencies]
 rust        = ">=1.100.0,<1.101"
 bcftools    = ">=1.25,<2"
-dnadotplot  = ">=0.1.4,<0.2"
 cargo-audit = ">=0.22.1,<0.23"
+cargo-deny  = ">=0.22,<0.23"
 
 [tasks]
 build  = "cargo build --release"
 test   = "cargo test"
 audit  = "cargo audit"
+deny   = "cargo deny check licenses"
 mangle = { cmd = "target/release/mangle", depends-on = ["build"], description = "Build if needed, then run mangle. Usage: pixi run mangle -s <spec.csv> <input.fasta>" }
 
 [tasks.help]
@@ -37,25 +38,6 @@ description = "Default mangle run on examples/input.fasta with examples/micro_sp
 cmd         = "target/release/mangle examples/panSN_input.fasta --spec examples/micro_spec.csv --outdir outputs/pansn"
 depends-on  = ["build"]
 description = "Run mangle on the PanSN-named, ploidy-2 examples/panSN_input.fasta with examples/micro_spec.csv (writes to outputs/pansn)"
-
-[tasks.plotspecific]
-cmd = "dnadotplot --revcompl --svg --window {{ window_size }} -o {{ output }} -1 {{ input1 }} -2 {{ input2 }}"
-args = [
-    { arg = "input1" },
-    { arg = "input2" },
-    { arg = "output" },
-    { arg = "window_size", default = "7" }
-]
-description = "Dotplot of two mangle products (one sequence each; a multi-record file only plots its first record). Usage: pixi run plotspecific <input1.fa> <input2.fa> <output.svg> [window_size], e.g. pixi run plotspecific outputs/product_0000.fa outputs/product_0001.fa dotplot.svg"
-
-[tasks.plots]
-cmd = "bash scripts/dotplot_all.sh {{ input_dir }} {{ output_dir }} {{ window_size }}"
-args = [
-    { arg = "input_dir", default = "outputs" },
-    { arg = "output_dir", default = "plots" },
-    { arg = "window_size", default = "7" }
-]
-description = "All pairwise dotplots between the product fastas in a mangle output dir (pggb.fa skipped). Usage: pixi run plots [input_dir=outputs] [output_dir=plots] [window_size=7]; writes <A>_vs_<B>.svg"
 
 [tasks.product_variants]
 cmd = "bash scripts/product_variants.sh {{ outdir }} {{ product }}"
