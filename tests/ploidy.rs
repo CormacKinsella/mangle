@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 fn ex(name: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(name)
 }
 
 fn run(input: &Path, extra: &[&str], out: &Path) -> Output {

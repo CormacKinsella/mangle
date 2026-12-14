@@ -1,4 +1,4 @@
-//! Byte-level check of every file mangle writes for `examples/`, in each mode (a `--vcf --cactus` run plus the `pggb.fa` of a `--pggb` run).
+//! Byte-level check of every file mangle writes for the copies of the example inputs in `tests/fixtures/` (so tweaking `examples/` never breaks tests), in each mode (a `--vcf --cactus` run plus the `pggb.fa` of a `--pggb` run).
 //! Each output file is pinned by name and md5 (mangle.log is skipped: it holds a timestamp). The example
 //! inputs are pinned too, so a failure is clearly either "inputs edited" or "output changed".
 //! If a change to the output is intended, replace the lists below with the "actual" listing the failure prints.
@@ -32,7 +32,7 @@ fn listing(dir: &Path) -> Vec<String> {
 
 /// Runs mangle with `extra` flags and returns the listing of what it wrote.
 fn run_with(mode: &str, extra: &[&str]) -> Vec<String> {
-    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
     let out = std::env::temp_dir().join(format!("mangle_examples_golden_{}_{mode}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     let run = Command::new(env!("CARGO_BIN_EXE_mangle"))
@@ -41,7 +41,7 @@ fn run_with(mode: &str, extra: &[&str]) -> Vec<String> {
         .arg("-o")
         .arg(&out)
         .arg("-s")
-        .arg(ex.join("variant_spec.csv"))
+        .arg(ex.join(if mode == "mix" { "mix_spec.csv" } else { "variant_spec.csv" }))
         .arg(ex.join("input.fasta"))
         .output()
         .unwrap();
@@ -67,9 +67,9 @@ fn check(what: &str, got: Vec<String>, want: &[&str]) {
 
 #[test]
 fn example_inputs_unchanged() {
-    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
     let got: Vec<String> =
-        ["input.fasta", "panSN_input.fasta", "variant_spec.csv"].iter().map(|n| format!("{n} {}", md5_hex(&ex.join(n)))).collect();
+        ["input.fasta", "panSN_input.fasta", "variant_spec.csv", "mix_spec.csv"].iter().map(|n| format!("{n} {}", md5_hex(&ex.join(n)))).collect();
     check("example inputs", got, INPUTS);
 }
 
@@ -92,6 +92,7 @@ const INPUTS: &[&str] = &[
     "input.fasta 4a3d92312afbdaae3b031de493f4fdae",
     "panSN_input.fasta 858d72b37536f3b114d29ba266b72921",
     "variant_spec.csv d2faddd542b6c2453c11ef5c20726397",
+    "mix_spec.csv 254515df9b210ddf3df0c04307e3ac9e",
 ];
 const LADDER: &[&str] = &[
     "cactus_seqfile.txt 44774220cdd2468ac242ed703b49523b",
@@ -117,25 +118,31 @@ const LADDER: &[&str] = &[
 ];
 const MIX: &[&str] = &[
     "cactus_seqfile.txt 202c4ee0c6168d4424ea39a5971bd157",
-    "pggb.fa f63f64259d3c82572988da9fdf175041",
+    "pggb.fa 9e90f8f4ce48a8d45ebd2964d26634d4",
     "product_0000.fa 99148d1c661f9394ee201568dbd08c74",
-    "product_0001.fa f77bd8a336020707638ee144bc3fd670",
-    "product_0002.fa 15ff4221f987f94f05882781a1018424",
-    "product_0003.fa b94b5947156d26193c50fa6a0e3a1cba",
-    "product_0003.vcf 81ad855a861eacf939b68f61ef73e6b4",
-    "product_0004.fa c4846134e3106714dcc063287617005a",
-    "product_0004.vcf b9f4095a694078e4ed93e5b051643c71",
-    "product_0005.fa b611160a4310c900f66e0404fa6b9e4d",
-    "product_0006.fa c949d9d718631cb6f0d77c0193336e48",
-    "product_0006.vcf 193a5fe1fe58e4916de13b7b6756e7b8",
-    "product_0007.fa 7b4a68f7d03c42e50640a4b8bcd882c3",
-    "product_0008.fa 48a372b82fa0353868557530e30a6f4a",
-    "product_0009.fa 1416ca45111a6c1e18c490081fddf6de",
-    "product_0009.vcf d5c5fe4ebc73fdca58c48b5452aeab65",
-    "product_0010.fa 32f59a1ee53c1a4b2e653050d7102377",
-    "products.tsv 3b047b709a4b5f8ea45516f6fcd2c225",
-    "resolved_catalogue.tsv 8af5d5f3471488b45543ebb5ca42c917",
-    "variants.bed a31287fab0ac5774127750c475048fbe",
+    "product_0001.fa e8163daaabc3041397480903a907911e",
+    "product_0001.vcf 91388390e7d8c48b6060f17155886687",
+    "product_0002.fa ccaee7c1aae22fe2a7fa2181d2e35a8a",
+    "product_0002.vcf d3422291b53b7b6459835bfb9ca8b22f",
+    "product_0003.fa cdf87014493d6fc01cf0ad52c7a61471",
+    "product_0003.vcf 49c4da5317b1cd92486d1900228ef501",
+    "product_0004.fa dbf00568870b884b99d977681cb64de7",
+    "product_0004.vcf 0eb6821fbc32d7451ef4e375d6a15d22",
+    "product_0005.fa 91a1475a170979832fca76507fae951b",
+    "product_0005.vcf d7fe5da45b4232454d69e25096f65769",
+    "product_0006.fa a858dd7ea2cf82bcb582b199799d6816",
+    "product_0006.vcf 63bf0d6cd2d645421dded149222acce3",
+    "product_0007.fa 98c95e0148106972fd40e10b67f64084",
+    "product_0007.vcf 92361c207e85b131f4dd51d5928e5114",
+    "product_0008.fa 90a8cd97809bc8434d577a9c3c16d5b8",
+    "product_0008.vcf 5c5e242ce4592cead983d84fb59db7d2",
+    "product_0009.fa a7c356784f2361ee3f16bd6edc8de18b",
+    "product_0009.vcf 5ddf360fa5d110a38c1a5e8bb0cb560b",
+    "product_0010.fa ec603e29eb9c06ca698b7f3d4874764b",
+    "product_0010.vcf 01f78f127e7dd5fd09fbfc079a33fef4",
+    "products.tsv ea45fd970445a2312ede515897b497d6",
+    "resolved_catalogue.tsv 01820224c1ad760bc8f8c2f50063be31",
+    "variants.bed cb7c17aea3f16212ab2ae49be6036508",
 ];
 const STAR: &[&str] = &[
     "cactus_seqfile.txt 44774220cdd2468ac242ed703b49523b",

@@ -13,13 +13,18 @@ const MAX_PLOIDY: u32 = 12;
 
 /// Simulate nested variation (SNPs, indels, inversions, dups, CNVs) as a family of related sequences.
 ///
-/// Given a variant catalogue, positions are drawn by a seeded RNG; as are lengths when provided as a range (e.g. 200-400), e.g.:
+/// Given a variant catalogue, positions and length ranges are drawn by a seeded RNG, e.g.:
 ///
-///   id,type,length,parent,copies,count,freq
-///   var1,inv,1000,,,,
-///   var2,snp,1,var1,,,
+/// id,type,length,parent,copies,count,freq
+/// var1,inv,500-650,,,,0.5     # 500-650 bp inversion, in 50% of the products
+/// var2,del,75,var1,,,0.1      # 75 bp deletion nested in var1, found in 10% of var1+ products
+/// var3,del,50,var1,,,1.0      # 50 bp deletion nested in var1, found in all var1+ products
+/// var4,dup,100,,,2,           # Two independent 100 bp duplications
+/// var5,cnv,30,,5,,            # A copy number variant with 30 bp units and five repeats
+/// var6,ins,200-220,,,,        # 200-220 bp insertion of random sequence
+/// snps,snp,,,,30,             # Thirty independent SNPs
 ///
-/// gives by default (`--mode mix`) the unmodified input and 10 products that each carry a random subset of the variants.
+/// default output: the unmodified input and 10 products, each carrying a subset of the variants.
 #[derive(Parser, Debug)]
 #[command(version, about, verbatim_doc_comment, before_help = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION")))]
 struct Args {
@@ -49,6 +54,11 @@ struct Args {
     /// Fraction of products carrying each variant whose `freq` cell is blank: a number in (0,1] or a range such as 0.05-0.5 (default: a skewed random draw, many rare variants and few common). Only for --mode mix.
     #[arg(long, value_parser = |s: &str| spec::parse_freq(s).map_err(|e| e.to_string()))]
     freq: Option<spec::Freq>,
+
+    /// Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
+    /// (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=MAX_PLOIDY as i64))]
+    ploidy: Option<u32>,
 
     /// Allow writing into an output directory that already has files in it
     #[arg(long = "allow_overwrite", alias = "allow-overwrite")]
@@ -90,11 +100,6 @@ struct Args {
     /// Pixels along the longer axis of each plot
     #[arg(long = "plot_size", alias = "plot-size", default_value_t = 1000, value_parser = clap::value_parser!(u32).range(100..=5000))]
     plot_size: u32,
-
-    /// Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
-    /// (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=MAX_PLOIDY as i64))]
-    ploidy: Option<u32>,
 
     /// Minimum distance between top-level variants (bp)
     #[arg(long = "min_gap", alias = "min-gap", default_value_t = 10)]

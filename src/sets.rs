@@ -50,9 +50,9 @@ fn product_name(rank: usize, width: usize) -> String {
     format!("product_{rank:0width$}")
 }
 
-/// Which variants each of `mix.products` products carries. Each variant goes to `round(freq x products)` products
-/// (at least 1, so every variant appears somewhere), chosen at random. A nested variant is only offered to the products
-/// that carry its parent, so it never travels without it. Products may end up with no variants (reported in the log).
+/// Which variants each of `mix.products` products carries. A top-level variant goes to `round(freq x products)`
+/// products, a nested one to `round(freq x parent's carriers)` of the products that carry its parent (so it never
+/// travels without it). At least 1 either way, so every variant appears somewhere; chosen at random. Products may end up with no variants (reported in the log).
 /// Uses its own random stream, so the plan is unaffected.
 fn mix_sets(plan: &Plan, mix: &MixParams) -> Vec<Vec<bool>> {
     let (n, p) = (plan.nodes.len(), mix.products);
@@ -64,7 +64,7 @@ fn mix_sets(plan: &Plan, mix: &MixParams) -> Vec<Vec<bool>> {
     for node in &plan.nodes {
         let f = if node.freq == Freq::Unset { mix.freq } else { node.freq }.draw(&mut rng);
         let mut pool: Vec<usize> = node.parent.map_or_else(|| (0..p).collect(), |q| carriers[q].clone());
-        let k = ((f * p as f64).round() as usize).clamp(1, pool.len());
+        let k = ((f * pool.len() as f64).round() as usize).clamp(1, pool.len());
         pool.shuffle(&mut rng);
         pool.truncate(k);
         pool.sort_unstable();

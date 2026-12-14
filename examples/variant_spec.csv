@@ -1,8 +1,8 @@
 id,type,length,parent,copies,count,freq
-var1,inv,1000,,,,
-var2,del,400,var1,,,
-var3,dup,100,var1,,,
-var4,cnv,25,,5,,
-var5,dup,300,,,,
-var6,inv,50,var5,,,
-var7,inv,30,var5,,,
+var1,inv,500-650,,,,0.5
+var2,del,75,var1,,,0.1
+var3,del,50,var1,,,1.0
+var4,dup,100,,,2,
+var5,cnv,30,,5,,
+var6,ins,200-220,,,,
+snps,snp,,,,30,

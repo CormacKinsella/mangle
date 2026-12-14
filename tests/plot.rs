@@ -137,7 +137,7 @@ fn output_is_deterministic() {
 
 fn bin(args: &[&str], out: &Path) {
     let _ = std::fs::remove_dir_all(out);
-    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
     let r = Command::new(env!("CARGO_BIN_EXE_mangle")).args(args).arg("-o").arg(out).arg("-s").arg(ex.join("variant_spec.csv")).arg(ex.join("panSN_input_2chr.fasta")).output().unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
 }
@@ -168,7 +168,7 @@ fn cli_writes_one_svg_per_haplotype_and_is_byte_identical_across_runs() {
 #[test]
 fn truth_overlay_implies_plot_and_shades_only_carried_variants() {
     let base = std::env::temp_dir().join(format!("mangle_overlay_{}", std::process::id()));
-    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
     let run = |extra: &[&str], out: &Path| {
         let _ = std::fs::remove_dir_all(out);
         let r = Command::new(env!("CARGO_BIN_EXE_mangle")).args(["--mode", "ladder"]).args(extra).arg("-o").arg(out).arg("-s").arg(ex.join("variant_spec.csv")).arg(ex.join("input.fasta")).output().unwrap();

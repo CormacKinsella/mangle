@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 fn run(extra: &[&str], out: &Path) -> Output {
-    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
     Command::new(env!("CARGO_BIN_EXE_mangle"))
         .args(["--mode", "ladder"])
         .args(extra)
