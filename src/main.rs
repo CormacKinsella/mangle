@@ -13,7 +13,7 @@ const MAX_PLOIDY: u32 = 12;
 
 /// Simulate nested variation (SNPs, indels, inversions, dups, CNVs) as a family of related sequences.
 ///
-/// Given a variant catalogue, positions and length ranges are drawn by a seeded RNG, e.g.:
+/// Given a variant catalogue, positions and length ranges are drawn by a seeded RNG, e.g.
 ///
 /// id,type,length,parent,copies,count,freq
 /// var1,inv,500-650,,,,0.5     # 500-650 bp inversion, in 50% of the products
@@ -28,7 +28,7 @@ const MAX_PLOIDY: u32 = 12;
 #[derive(Parser, Debug)]
 #[command(version, about, verbatim_doc_comment, before_help = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION")))]
 struct Args {
-    /// Input FASTA (one or more records)
+    /// Input FASTA (one or more records), can also read PanSN format (sample#haplotype#contig)
     input: PathBuf,
 
     /// Variant catalogue (CSV with a header naming every column: id, type, length, parent, copies, count, freq)
@@ -47,16 +47,17 @@ struct Args {
     #[arg(long, value_enum, default_value_t = Mode::Mix)]
     mode: Mode,
 
-    /// Number of products (genomes) to make, not counting the unmodified input. Only for --mode mix.
+    /// Number of products (samples) to make, not counting the unmodified input. Only for --mode mix.
     #[arg(long)]
     products: Option<usize>,
 
-    /// Fraction of products carrying each variant whose `freq` cell is blank: a number in (0,1] or a range such as 0.05-0.5 (default: a skewed random draw, many rare variants and few common). Only for --mode mix.
+    /// Fraction of products carrying each variant whose `freq` CSV cell is blank: a number in (0,1] or a range such as 0.05-0.5 (default: a skewed random draw, many rare variants and few common). Only for --mode mix.
     #[arg(long, value_parser = |s: &str| spec::parse_freq(s).map_err(|e| e.to_string()))]
     freq: Option<spec::Freq>,
 
-    /// Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input
-    /// (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
+    /// Haplotypes per sample (a product is one sample) for plain (non-PanSN) input. Above 1, each haplotype is written
+    /// to its own FASTA (e.g.: product_0001_h1.fa, product_0001_h2.fa). PanSN input (sample#hap#contig) reads
+    /// ploidy from its headers (if --ploidy is also given it must match). Maximum 12
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=MAX_PLOIDY as i64))]
     ploidy: Option<u32>,
 
@@ -84,7 +85,8 @@ struct Args {
     #[arg(long)]
     zip: bool,
 
-    /// Also write a dotplot of every product against the input, one SVG per haplotype (plots/<product>.svg; multi-contig aware)
+    /// Also write a dotplot of every product against the input, one SVG per haplotype of any product that differs from the
+    /// input (plots/<product>.svg; multi-contig aware)
     #[arg(long)]
     plot: bool,
 

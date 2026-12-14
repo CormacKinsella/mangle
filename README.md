@@ -147,7 +147,7 @@ Individual variants are limited in how much they can add to the sequence, becaus
 
 ## Ploidy
 
-Each product is one **sample**, and a sample can have several haplotypes. There are two ways to set how many:
+Each product is one **sample** ("sample" is the PanSN and Cactus term for it, so it is used here and in [Sequence names](#sequence-names)), and a sample can have several haplotypes. Above ploidy 1 a product is written as one FASTA per haplotype. There are two ways to set how many haplotypes:
 
 **1. `--ploidy N` with an ordinary FASTA.** Mangle copies every input contig N times, one copy per haplotype. Each variant is placed on one haplotype only, picked at random (so every variant is heterozygous), and nested variants stay on their parent's haplotype. A haplotype that gets no variants is simply identical to the input. The number of variants is free to be above or below N.
 
@@ -253,12 +253,12 @@ Options:
 
   -o, --outdir <OUTDIR>
           Output directory
-
+          
           [default: outputs]
 
       --seed <SEED>
           RNG seed (same seed + same inputs => identical output)
-
+          
           [default: 42]
 
       --mode <MODE>
@@ -272,10 +272,13 @@ Options:
           [default: mix]
 
       --products <PRODUCTS>
-          Number of products (genomes) to make, not counting the unmodified input. Only for --mode mix
+          Number of products (samples) to make, not counting the unmodified input. Only for --mode mix
 
       --freq <FREQ>
-          Fraction of products carrying each variant whose `freq` cell is blank: a number in (0,1] or a range such as 0.05-0.5 (default: a skewed random draw, many rare variants and few common). Only for --mode mix
+          Fraction of products carrying each variant whose `freq` CSV cell is blank: a number in (0,1] or a range such as 0.05-0.5 (default: a skewed random draw, many rare variants and few common). Only for --mode mix
+
+      --ploidy <PLOIDY>
+          Haplotypes per sample (a product is one sample) for plain (non-PanSN) input. Above 1, each haplotype is written to its own FASTA (e.g.: product_0001_h1.fa, product_0001_h2.fa). PanSN input (sample#hap#contig) reads ploidy from its headers (if --ploidy is also given it must match). Maximum 12
 
       --allow_overwrite
           Allow writing into an output directory that already has files in it
@@ -296,34 +299,31 @@ Options:
           BGZF-compress (.gz) every FASTA written (products and pggb.fa)
 
       --plot
-          Also write a dotplot of every product against the input, one SVG per haplotype (plots/<product>.svg; multi-contig aware)
+          Also write a dotplot of every product against the input, one SVG per haplotype of any product that differs from the input (plots/<product>.svg; multi-contig aware)
 
       --truth_overlay
           Shade the true position of variants on each plot (implies --plot)
-
+          
           mangle knows the ground truth of where it placed each variant on the input genome. A dotplot is an independent measurement, computed from the sequences alone. A truth overlay draws the known answer on top of the measured picture, so you can confirm the plot replicates what was actually simulated. Shown as grey bars on the x (input) axis; variants inside inserted sequence have no input coordinate and are not shown.
 
       --plot_size <PLOT_SIZE>
           Pixels along the longer axis of each plot
-
+          
           [default: 1000]
-
-      --ploidy <PLOIDY>
-          Haplotypes per sample for plain (non-PanSN) input; each product then has this many copies of every contig. PanSN input (sample#hap#contig) sets its own ploidy from its headers. Maximum 12
 
       --min_gap <MIN_GAP>
           Minimum distance between top-level variants (bp)
-
+          
           [default: 10]
 
       --max_output_size <MAX_OUTPUT_SIZE>
           Refuse to run if the FASTA output would exceed this size (suffixes k/m/g, decimal)
-
+          
           [default: 10g]
 
       --line_width <LINE_WIDTH>
           FASTA line width (60-80)
-
+          
           [default: 70]
 
   -h, --help
