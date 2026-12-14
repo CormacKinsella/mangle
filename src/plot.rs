@@ -187,11 +187,15 @@ impl Plot {
                 hits.push((top, c, shade));
             }
         }
-        // thicken: a hit also paints its right, upper and upper-right neighbours if still blank, so thin diagonals stay visible
+        // thicken: a hit also paints all 8 neighbours if still blank, so thin diagonals stay visible
         for (r, c, shade) in hits {
-            for (rr, cc) in [(r, c + 1), (r.wrapping_sub(1), c), (r.wrapping_sub(1), c + 1)] {
-                if rr < self.h && cc < self.w && img[(rr * self.w + cc) * 3..][..3] == [255, 255, 255] {
-                    img[(rr * self.w + cc) * 3..][..3].copy_from_slice(&shade);
+            for (dr, dc) in [(-1i64, -1i64), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)] {
+                let (rr, cc) = (r as i64 + dr, c as i64 + dc);
+                if (0..self.h as i64).contains(&rr) && (0..self.w as i64).contains(&cc) {
+                    let at = (rr as usize * self.w + cc as usize) * 3;
+                    if img[at..at + 3] == [255, 255, 255] {
+                        img[at..at + 3].copy_from_slice(&shade);
+                    }
                 }
             }
         }
@@ -214,7 +218,7 @@ impl Plot {
         const BAND: f64 = 34.0; // contig label band beside each axis
         let z = (800 / self.w.max(self.h)).max(1) as f64; // integer upscaling of small rasters
         let (pw, ph) = (self.w as f64 * z, self.h as f64 * z);
-        let (left, top) = (PAD + 30.0 + 72.0 + BAND, 64.0);
+        let (left, top) = (PAD + 30.0 + 84.0 + BAND, 64.0);
         let (width, height) = (left + pw + PAD, top + ph + BAND + 60.0 + PAD);
         let (bottom, right) = (top + ph, left + pw);
         let xpos = |v: usize| left + self.px(v) * z;
@@ -223,7 +227,7 @@ impl Plot {
         let _ = write!(
             s,
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\" \
-             font-family=\"sans-serif\" font-size=\"17\" fill=\"#111\">\n<rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>\n"
+             font-family=\"sans-serif\" font-size=\"22\" fill=\"#111\">\n<rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>\n"
         );
         let b64 = base64(&self.png()?);
         let _ = writeln!(
@@ -236,21 +240,21 @@ impl Plot {
             let (y1, y0) = (ypos(ys), ypos(ys + yl)); // lower and upper edge (SVG y) of that contig's rows
             let _ = writeln!(s, "<rect x=\"{x0:.2}\" y=\"{y0:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"#888\" opacity=\"0.2\"/>", x1 - x0, y1 - y0);
         }
-        let _ = writeln!(s, "<rect x=\"{left}\" y=\"{top}\" width=\"{pw}\" height=\"{ph}\" fill=\"none\" stroke=\"#222\" stroke-width=\"2.5\"/>");
+        let _ = writeln!(s, "<rect x=\"{left}\" y=\"{top}\" width=\"{pw}\" height=\"{ph}\" fill=\"none\" stroke=\"#222\" stroke-width=\"3.5\"/>");
         // contig boundaries: dashed across the panels, solid through the label bands
         for &(_, st, _) in self.xs.iter().skip(1) {
             let x = xpos(st);
-            let _ = writeln!(s, "<line x1=\"{x:.2}\" y1=\"{top}\" x2=\"{x:.2}\" y2=\"{bottom}\" stroke=\"#777\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\"/>");
+            let _ = writeln!(s, "<line x1=\"{x:.2}\" y1=\"{top}\" x2=\"{x:.2}\" y2=\"{bottom}\" stroke=\"#777\" stroke-width=\"2.5\" stroke-dasharray=\"6 4\"/>");
         }
         for &(_, st, _) in self.ys.iter().skip(1) {
             let y = ypos(st);
-            let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y:.2}\" x2=\"{right}\" y2=\"{y:.2}\" stroke=\"#777\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\"/>");
+            let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y:.2}\" x2=\"{right}\" y2=\"{y:.2}\" stroke=\"#777\" stroke-width=\"2.5\" stroke-dasharray=\"6 4\"/>");
         }
         for (i, (name, st, len)) in self.xs.iter().enumerate() {
             let (x0, x1) = (xpos(*st), xpos(st + len));
-            let _ = writeln!(s, "<line x1=\"{x0:.2}\" y1=\"{bottom}\" x2=\"{x0:.2}\" y2=\"{:.2}\" stroke=\"#222\" stroke-width=\"2\"/>", bottom + BAND);
+            let _ = writeln!(s, "<line x1=\"{x0:.2}\" y1=\"{bottom}\" x2=\"{x0:.2}\" y2=\"{:.2}\" stroke=\"#222\" stroke-width=\"3\"/>", bottom + BAND);
             if i + 1 == self.xs.len() {
-                let _ = writeln!(s, "<line x1=\"{x1:.2}\" y1=\"{bottom}\" x2=\"{x1:.2}\" y2=\"{:.2}\" stroke=\"#222\" stroke-width=\"2\"/>", bottom + BAND);
+                let _ = writeln!(s, "<line x1=\"{x1:.2}\" y1=\"{bottom}\" x2=\"{x1:.2}\" y2=\"{:.2}\" stroke=\"#222\" stroke-width=\"3\"/>", bottom + BAND);
             }
             if let Some(t) = short_label(name, i, x1 - x0) {
                 let _ = writeln!(s, "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\">{}</text>", (x0 + x1) / 2.0, bottom + BAND - 11.0, esc(&t));
@@ -258,9 +262,9 @@ impl Plot {
         }
         for (i, (name, st, len)) in self.ys.iter().enumerate() {
             let (y0, y1) = (ypos(*st), ypos(st + len)); // y0 is the lower edge
-            let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y0:.2}\" x2=\"{:.2}\" y2=\"{y0:.2}\" stroke=\"#222\" stroke-width=\"2\"/>", left - BAND);
+            let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y0:.2}\" x2=\"{:.2}\" y2=\"{y0:.2}\" stroke=\"#222\" stroke-width=\"3\"/>", left - BAND);
             if i + 1 == self.ys.len() {
-                let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y1:.2}\" x2=\"{:.2}\" y2=\"{y1:.2}\" stroke=\"#222\" stroke-width=\"2\"/>", left - BAND);
+                let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y1:.2}\" x2=\"{:.2}\" y2=\"{y1:.2}\" stroke=\"#222\" stroke-width=\"3\"/>", left - BAND);
             }
             if let Some(t) = short_label(name, i, y0 - y1) {
                 let (cx, cy) = (left - 10.0, (y0 + y1) / 2.0);
@@ -272,20 +276,20 @@ impl Plot {
         let (tx, ty) = (nice_step(total(&self.xs), pw), nice_step(total(&self.ys), ph));
         for v in (0..=total(&self.xs)).step_by(tx) {
             let x = xpos(v);
-            let _ = writeln!(s, "<line x1=\"{x:.2}\" y1=\"{bottom}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#222\" stroke-width=\"2\"/>", bottom - 7.0);
+            let _ = writeln!(s, "<line x1=\"{x:.2}\" y1=\"{bottom}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#222\" stroke-width=\"3\"/>", bottom - 7.0);
             let _ = writeln!(s, "<text x=\"{x:.2}\" y=\"{:.2}\" text-anchor=\"middle\">{}</text>", bottom + BAND + 23.0, fmt_bp(v, tx));
         }
         for v in (0..=total(&self.ys)).step_by(ty) {
             let y = ypos(v);
-            let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#222\" stroke-width=\"2\"/>", left + 7.0);
-            let _ = writeln!(s, "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{}</text>", left - BAND - 8.0, y + 6.0, fmt_bp(v, ty));
+            let _ = writeln!(s, "<line x1=\"{left}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#222\" stroke-width=\"3\"/>", left + 7.0);
+            let _ = writeln!(s, "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{}</text>", left - BAND - 8.0, y + 8.0, fmt_bp(v, ty));
         }
-        let _ = writeln!(s, "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" font-size=\"21\">{}</text>", left + pw / 2.0, height - PAD, esc(xname));
-        let _ = writeln!(s, "<text transform=\"translate({:.2} {:.2}) rotate(-90)\" text-anchor=\"middle\" font-size=\"21\">{}</text>", PAD + 12.0, top + ph / 2.0, esc(yname));
+        let _ = writeln!(s, "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" font-size=\"26\">{}</text>", left + pw / 2.0, height - PAD, esc(xname));
+        let _ = writeln!(s, "<text transform=\"translate({:.2} {:.2}) rotate(-90)\" text-anchor=\"middle\" font-size=\"26\">{}</text>", PAD + 12.0, top + ph / 2.0, esc(yname));
         // legend
         let _ = writeln!(s, "<rect x=\"{left}\" y=\"21\" width=\"18\" height=\"18\" fill=\"#{}\"/><text x=\"{}\" y=\"36\">same strand</text>", hex(FWD), left + 26.0);
-        let _ = writeln!(s, "<rect x=\"{}\" y=\"21\" width=\"18\" height=\"18\" fill=\"#{}\"/><text x=\"{}\" y=\"36\">reverse complement</text>", left + 160.0, hex(REV), left + 186.0);
-        let _ = writeln!(s, "<text x=\"{right}\" y=\"36\" text-anchor=\"end\" fill=\"#555\" font-size=\"15\">k={} · 1 px = {:.3} bp</text>", self.k, self.scale);
+        let _ = writeln!(s, "<rect x=\"{}\" y=\"21\" width=\"18\" height=\"18\" fill=\"#{}\"/><text x=\"{}\" y=\"36\">reverse complement</text>", left + 190.0, hex(REV), left + 216.0);
+        let _ = writeln!(s, "<text x=\"{right}\" y=\"36\" text-anchor=\"end\" fill=\"#555\" font-size=\"18\">k={} · 1 px = {:.3} bp</text>", self.k, self.scale);
         s.push_str("</svg>\n");
         Ok(s)
     }
