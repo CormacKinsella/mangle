@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use mangle::io::{FastaWriter, Out, read_fasta};
+use mangle::io::{Fai, FastaWriter, Out, read_fasta, write_gzi};
 use mangle::limits::{self, OutputShape};
 use mangle::sets::{DEFAULT_PRODUCTS, MAX_PRODUCTS, MixParams, Mode, build_sets};
 use mangle::{apply, plan, plot, spec, truth};
@@ -216,9 +216,9 @@ fn main() -> Result<()> {
     let product_ext = if a.zip { "fa.gz" } else { "fa" };
     let pggb_file = if a.zip { "pggb.fa.gz" } else { "pggb.fa" };
     let abs_out = fs::canonicalize(&a.outdir).with_context(|| format!("resolving {}", a.outdir.display()))?;
+    // The reference is the unmodified input when it is written, else the first product (its first haplotype above ploidy 1).
+    let reference = if ploidy > 1 { format!("{}#{}", sets[0].name, hap_ids[0]) } else { sets[0].name.clone() };
     let cactus_cmd = a.cactus.then(|| {
-        // The reference is the unmodified input when it is written, else the first product.
-        let reference = if ploidy > 1 { format!("{}#{}", sets[0].name, hap_ids[0]) } else { sets[0].name.clone() };
         format!(
             "# Minigraph-Cactus command outline, valid for cactus v4.0.0\n\
              cactus-pangenome <jobStore> {sf} --outDir <outDir> --outName <outName> --reference {reference} --gbz --gfa --vcf",
@@ -227,8 +227,8 @@ fn main() -> Result<()> {
     });
     let pggb_cmd = a.pggb.then(|| {
         format!(
-            "# pggb command (not run by mangle; tune -p/-s/-t for your data)\n\
-             pggb -i {} -o <outDir> -n {}",
+            "# pggb command outline, valid for pggb v0.7.4_4225c6c (tune -p/-s/-l for your data)\n\
+             pggb -i {} -o <outDir> -n {} -V {reference}",
             abs_out.join(pggb_file).display(),
             sets.len() * ploidy
         )
@@ -303,6 +303,7 @@ fn main() -> Result<()> {
         })?;
     }
 
+    let mut fai = Fai::default();
     let mut pggb_out = if a.pggb { Some(Out::create(&a.outdir.join(pggb_file), a.zip)?) } else { None };
 
     eprintln!(
@@ -327,7 +328,7 @@ fn main() -> Result<()> {
             if let Some(c) = pggb_out.as_mut() {
                 outs.push(Box::new(c));
             }
-            let mut w = FastaWriter::new(outs, a.line_width);
+            let mut w = FastaWriter::new(outs, a.line_width, a.pggb.then_some(&mut fai));
             for ci in (0..refs.names.len()).filter(|&ci| refs.haps[ci] == h) {
                 // PanSN naming: sample#haplotype#contig
                 w.begin(&format!("{}#{}#{}", s.name, h, refs.contigs[ci]))?;
@@ -348,6 +349,13 @@ fn main() -> Result<()> {
     }
     if let Some(c) = pggb_out {
         c.finish()?;
+        // faidx index (what pggb requires next to its input), same bytes as `samtools faidx`
+        let path = a.outdir.join(pggb_file);
+        let with_ext = |e: &str| a.outdir.join(format!("{pggb_file}.{e}"));
+        write_file(&with_ext("fai"), |w| fai.write(w))?;
+        if a.zip {
+            write_gzi(&path, &with_ext("gzi"))?;
+        }
     }
     if a.plot {
         write_plots(&a.outdir.join("plots"), &plan, &refs, &sets, a.plot_size as usize, a.truth_overlay, &hap_file)?;

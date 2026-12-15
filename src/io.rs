@@ -253,27 +253,104 @@ impl Write for Out {
     }
 }
 
+/// Builds a samtools-style `.fai` for one FASTA as it is written (offsets are in uncompressed
+/// bytes, so the same index serves a BGZF copy). Share one `Fai` across every `FastaWriter` that
+/// feeds the same file, in write order.
+#[derive(Default)]
+pub struct Fai {
+    /// (name, bases, byte offset of first base, bases per line)
+    recs: Vec<(String, u64, u64, u64)>,
+    pos: u64,
+}
+
+impl Fai {
+    fn begin(&mut self, name: &str, width: usize) {
+        self.pos += name.len() as u64 + 2; // ">name\n"
+        self.recs.push((name.to_string(), 0, self.pos, width as u64));
+    }
+
+    fn end(&mut self) {
+        let (_, len, _, width) = self.recs.last().expect("end without begin");
+        self.pos += len + len.div_ceil(*width);
+    }
+
+    /// One line per record: name, length, offset, bases per line, bytes per line.
+    pub fn write(&self, w: &mut impl Write) -> Result<()> {
+        for (name, len, off, width) in &self.recs {
+            let lb = if *len == 0 { 0 } else { (*width).min(*len) };
+            let lw = if *len == 0 { 0 } else { lb + 1 };
+            writeln!(w, "{name}\t{len}\t{off}\t{lb}\t{lw}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Block index (`.gzi`, as `samtools faidx` writes it) of a BGZF file: one (compressed offset,
+/// uncompressed offset) pair per data block after the first, little-endian, preceded by their count.
+pub fn write_gzi(bgzf: &Path, out: &Path) -> Result<()> {
+    let mut r = BufReader::new(File::open(bgzf).with_context(|| format!("reading {}", bgzf.display()))?);
+    let (mut comp, mut uncomp, mut first) = (0u64, 0u64, true);
+    let mut pairs: Vec<(u64, u64)> = Vec::new();
+    let mut head = [0u8; 18];
+    loop {
+        match r.read_exact(&mut head) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(e.into()),
+        }
+        let bsize = u16::from_le_bytes([head[16], head[17]]) as u64 + 1;
+        let mut rest = vec![0u8; bsize as usize - 18];
+        r.read_exact(&mut rest)?;
+        let isize = u32::from_le_bytes(rest[rest.len() - 4..].try_into().unwrap()) as u64;
+        if isize == 0 {
+            comp += bsize; // EOF marker or empty block: not indexed
+            continue;
+        }
+        if !first {
+            pairs.push((comp, uncomp));
+        }
+        first = false;
+        comp += bsize;
+        uncomp += isize;
+    }
+    let mut w = BufWriter::new(File::create(out).with_context(|| format!("creating {}", out.display()))?);
+    w.write_all(&(pairs.len() as u64).to_le_bytes())?;
+    for (c, u) in pairs {
+        w.write_all(&c.to_le_bytes())?;
+        w.write_all(&u.to_le_bytes())?;
+    }
+    w.flush()?;
+    Ok(())
+}
+
 /// Writes wrapped FASTA to several sinks at once (per-sample file + optional combined file).
 pub struct FastaWriter<'a> {
     outs: Vec<Box<dyn Write + 'a>>,
     col: usize,
     width: usize,
+    fai: Option<&'a mut Fai>,
 }
 
 impl<'a> FastaWriter<'a> {
-    pub fn new(outs: Vec<Box<dyn Write + 'a>>, width: usize) -> Self {
-        FastaWriter { outs, col: 0, width: width.max(1) }
+    pub fn new(outs: Vec<Box<dyn Write + 'a>>, width: usize, fai: Option<&'a mut Fai>) -> Self {
+        FastaWriter { outs, col: 0, width: width.max(1), fai }
     }
 
     pub fn begin(&mut self, name: &str) -> Result<()> {
         for o in &mut self.outs {
             writeln!(o, ">{name}")?;
         }
+        if let Some(f) = self.fai.as_deref_mut() {
+            f.begin(name, self.width);
+        }
         self.col = 0;
         Ok(())
     }
 
     pub fn seq(&mut self, mut s: &[u8]) -> Result<()> {
+        if let Some(f) = self.fai.as_deref_mut() {
+            f.recs.last_mut().expect("seq without begin").1 += s.len() as u64;
+        }
         while !s.is_empty() {
             let n = (self.width - self.col).min(s.len());
             for o in &mut self.outs {
@@ -293,6 +370,9 @@ impl<'a> FastaWriter<'a> {
             for o in &mut self.outs {
                 o.write_all(b"\n")?;
             }
+        }
+        if let Some(f) = self.fai.as_deref_mut() {
+            f.end();
         }
         self.col = 0;
         Ok(())

@@ -50,7 +50,7 @@ fn estimate_equals_bytes_actually_written() {
         for s in &sets {
             let mut buf: Vec<u8> = Vec::new();
             {
-                let mut w = FastaWriter::new(vec![Box::new(&mut buf)], width);
+                let mut w = FastaWriter::new(vec![Box::new(&mut buf)], width, None);
                 for (ci, name) in ["chr1", "chr2"].iter().enumerate() {
                     w.begin(&format!("{}#0#{}", s.name, name)).unwrap();
                     w.seq(&render_contig_vec(&plan, &refs, &s.active, ci)).unwrap();
