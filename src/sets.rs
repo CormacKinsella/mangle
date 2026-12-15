@@ -34,7 +34,7 @@ pub enum Mode {
     Mix,
     /// One lineage gaining changes over time, e.g. serial passage or tumour progression: unmodified input, v1, v1+v2, v1+v2+v3, ... (spec order; parents always precede children).
     Ladder,
-    /// Independent lineages from one ancestor, e.g. a clonal outbreak: each variant on its own (plus its ancestors, since a nested variant needs its parent).
+    /// Each variant on its own (plus its ancestors, since a nested variant needs its parent)
     Star,
 }
 

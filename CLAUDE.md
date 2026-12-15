@@ -26,7 +26,7 @@ stream it -> `io.rs` FASTA read/write -> `truth.rs` resolved catalogue, products
 - Fixed-size types warn and carry on rather than fail (snp is always 1 bp, `copies` only applies to cnv, dup is always 2).
 - `single` mode includes a variant's ancestors, since a nested variant needs its parent.
 - Safety limits are checked up front so a refused run writes nothing: `--max_output_size` (default 10g), 500 cnv copies,
-  1 GB growth per variant, 10,000 spec rows, 100 products, 250,000 variants x products in mix, 1,000 placement attempts per variant, nesting depth 10, input FASTA line/record caps, and a quick check that
+  1 GB growth per variant, 10,000 variants in the spec (each row counts its `count`), 100 products, 250,000 variants x products in mix, 1,000 placement attempts per variant, nesting depth 10, input FASTA line/record caps, and a quick check that
   the top-level variants fit on the reference. `original` and `combined` are reserved ids; ids are case-insensitively unique.
 - Product naming is `product_0000` (unmodified input), `product_0001`, ... in output order; FASTA records are PanSN
   `product_NNNN#0#contig` (contig = input name up to first space, only the last `#` field kept if already PanSN;

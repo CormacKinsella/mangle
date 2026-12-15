@@ -34,7 +34,7 @@ fn seqfile_lists_absolute_product_paths() {
         assert!(Path::new(path).is_absolute() && Path::new(path).exists(), "{path}");
     }
     assert_eq!(seqfile.lines().count(), 2);
-    assert!(String::from_utf8_lossy(&r.stderr).contains("cactus version 4"));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("cactus v4.0.0"));
     std::fs::remove_dir_all(&out).unwrap();
 }
 

@@ -86,25 +86,23 @@ Top-level variants avoid runs of `N`, and case (soft-masking) is preserved.
 
 ## Run mode options
 
-`--mode` decides which combinations of the catalogue's variants become output sequences. Every output sequence contains a subset of a resolved variant catalogue (all random choices are drawn once), so a given variant will sit at the same place in every sequence that contains it, whichever mode you pick.
-
-The modes are named for the family tree they imply.
+`--mode` controls how variants in a resolved specification are combined on products. A given variant will sit at the same place in every sequence that contains it, whichever mode you pick.
 
 ### `mix` (default)
 
-A population sharing variants in varied combinations (e.g. recombining organisms). `--products N` genomes are made (default 10, plus the unmodified input), and each variant goes to a random subset of them, `freq` of the products. So 10 variants can be shared in different combinations among 6 products, or 12. A nested variant only travels with its parent. Frequencies are honoured as requested (rounded to whole products), so with few variants or low frequencies some products may carry nothing and be plain copies of the input; `mangle.log` reports how many (`products_without_variants: 3 of 10`). `--freq` sets the frequency for variants whose `freq` cell is blank (`0.3`, or a range `0.05-0.5`).
+A population sharing variants in varied combinations (e.g. recombining organisms). `--products N` output samples are made (default 10, plus the unmodified input), and each variant goes to a subset of them defined by `freq`. A nested variant only travels with its parent.
 
-Unlike the other modes, the number of products does not depend on the number of variants: 500 SNPs in one row still give 10 products. The sharing is unlinked (each variant is placed on products independently), which is the simplest model of a recombining population: linkage disequilibrium is not accounted for.
+Unlike other modes, the number of products does not depend on the number of variants. Linkage disequilibrium is not currently modelled.
 
 ### `ladder`
 
-One lineage gaining changes over time (serial passage, tumour progression). Cumulative addition of variants, in catalogue order. It outputs the unmodified input first, then a product with the first catalogue line (`var1`), then one with `var1,var2`, then `var1,var2,var3`, etc.
+One lineage gaining changes over time (serial passage, tumour progression). Cumulative addition of variants, in catalogue order. It outputs the unmodified input first, then a product with the first catalogue line (`var1`), then `var1,var2`, then `var1,var2,var3`, etc.
 
 For a catalogue of `n` variants you get `n` products (plus the unmodified input, `product_0000`).
 
 ### `star`
 
-Independent lineages from one ancestor (a clonal outbreak). Each variant on its own, in catalogue order. Since a nested variant needs its parent, these outputs will contain all the respective ancestors (a child of a child includes both the parent and the grandparent). Siblings and unrelated top-level variants are not combined.
+Each variant on its own, in catalogue order, so every top-level product differs from the input by a single event. Since a nested variant needs its parent, its product also contains all ancestors. This is a star-shaped set of lineages, with the input as the common ancestor.
 
 For a catalogue of `n` variants you get `n` products (plus the unmodified input, `product_0000`).
 
@@ -267,7 +265,7 @@ Options:
           Possible values:
           - mix:    A population with freely mixing variants, e.g. recombining organisms. Makes `--products` outputs, with each variant carried by a fraction of them (its `freq`). A nested variant must travel with its parent. Linkage disequilibrium is not (yet) accounted for
           - ladder: One lineage gaining changes over time, e.g. serial passage or tumour progression: unmodified input, v1, v1+v2, v1+v2+v3, ... (spec order; parents always precede children)
-          - star:   Independent lineages from one ancestor, e.g. a clonal outbreak: each variant on its own (plus its ancestors, since a nested variant needs its parent)
+          - star:   Each variant on its own (plus its ancestors, since a nested variant needs its parent)
           
           [default: mix]
 

@@ -221,7 +221,7 @@ fn main() -> Result<()> {
         let reference = if ploidy > 1 { format!("{}#{}", sets[0].name, hap_ids[0]) } else { sets[0].name.clone() };
         format!(
             "# Minigraph-Cactus command outline, valid for cactus v4.0.0\n\
-             cactus-pangenome <jobStore> {sf} --outDir <outDir> --outName <outName> --reference {reference} --gbz --vcf",
+             cactus-pangenome <jobStore> {sf} --outDir <outDir> --outName <outName> --reference {reference} --gbz --gfa --vcf",
             sf = abs_out.join("cactus_seqfile.txt").display(),
         )
     });
