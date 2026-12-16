@@ -69,7 +69,7 @@ struct Args {
     #[arg(long = "drop_input", aliases = ["drop-input", "drop_original", "drop-original"])]
     drop_input: bool,
 
-    /// Also write a truth VCF for each product
+    /// Also write one multi-sample truth VCF (variants.vcf; the input is the reference, so not with --drop_input)
     #[arg(long)]
     vcf: bool,
 
@@ -207,6 +207,9 @@ fn main() -> Result<()> {
             plot::check_len((0..refs.seqs.len()).map(|ci| apply::contig_len(&plan, &refs, &s.active, ci)).sum(), &s.name)?;
         }
     }
+    if a.vcf && a.drop_input {
+        bail!("--vcf needs the unmodified input as its reference, so it cannot be combined with --drop_input");
+    }
     fs::create_dir_all(&a.outdir)?;
     // One FASTA per haplotype above ploidy 1 (`product_0001_h1.fa`), so each file is a single haplotype assembly.
     let hap_ids: Vec<usize> = refs.haps.iter().copied().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
@@ -226,9 +229,13 @@ fn main() -> Result<()> {
         )
     });
     let pggb_cmd = a.pggb.then(|| {
+        // wfmash does not index sequences shorter than its segment length (-s, default 5000) and then fails with
+        // "reference sketch is empty", so shrink -s for short contigs (a quarter of the shortest, to leave room for deletions).
+        let shortest = refs.seqs.iter().map(Vec::len).min().unwrap_or(0);
+        let seg = if shortest < 20_000 { format!(" -s {}", (shortest / 4 / 100 * 100).max(100)) } else { String::new() };
         format!(
             "# pggb command outline, valid for pggb v0.7.4_4225c6c (tune -p/-s/-l for your data)\n\
-             pggb -i {} -o <outDir> -n {} -V {reference}",
+             pggb -i {} -o <outDir> -n {} -V {reference}{seg}",
             abs_out.join(pggb_file).display(),
             sets.len() * ploidy
         )
@@ -341,11 +348,10 @@ fn main() -> Result<()> {
                 p.finish()?;
             }
         }
-        // No VCF for the unmodified input: it has no variants relative to itself.
-        if a.vcf && s.active.iter().any(|&x| x) {
-            write_file(&a.outdir.join(format!("{}.vcf", s.name)), |w| truth::write_vcf(w, &plan, &refs, &s.active, &s.name))?;
-        }
         eprintln!("  {}", s.name);
+    }
+    if a.vcf {
+        write_file(&a.outdir.join("variants.vcf"), |w| truth::write_vcf(w, &plan, &refs, &sets))?;
     }
     if let Some(c) = pggb_out {
         c.finish()?;

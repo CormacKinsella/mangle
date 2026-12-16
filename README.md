@@ -136,9 +136,9 @@ Individual variants are limited in how much they can add to the sequence, becaus
 | `resolved_catalogue.tsv` | always | your variant catalogue after the RNG has acted: one row per variant with its contig, position, length, parent, and for SNPs the ref/alt bases. This is the only file listing variants inside inserted sequence (`ins_offset`) |
 | `mangle.log` | always | exact command line, all parameters (including defaults such as `line_width` and the output directory), warnings, md5 of the input FASTA and of the variant catalogue |
 | `variants.bed` | always | every variant that has an original-reference coordinate, 0-based; insertions are zero-length (see "Column reference") |
-| `pggb.fa` | only with `--pggb` | every output sequence (including `product_0000`, unless `--drop_input`) in one multi-sample FASTA, ready for [pggb](https://github.com/pangenome/pggb); with `--pggb` alone this replaces the per-product FASTAs. The `pggb` command (with `-V` set to the same reference product as `--cactus`'s `--reference`) is printed and saved in `mangle.log`. `pggb.fa.fai` (plus `pggb.fa.gz.gzi` with `--zip`) are written, per pggb input requirements |
+| `pggb.fa` | only with `--pggb` | every output sequence in one multi-sample FASTA, ready for [pggb](https://github.com/pangenome/pggb). The `pggb` command is printed and saved in `mangle.log`; for contigs under 20 kb it adds `-s`. Relevant faidx index files are generated per pggb requirements |
 | `cactus_seqfile.txt` | only with `--cactus` | Minigraph-Cactus (v4) seqfile: one `product_NNNN<TAB>/absolute/path/product_NNNN.fa` line per product (per haplotype above ploidy 1: `product_NNNN#1<TAB>.../product_NNNN_h1.fa`, ...). The `cactus-pangenome` command (with `--gbz --vcf`, and `--reference` set to the first product (its first haplotype above ploidy 1), i.e. the unmodified input unless `--drop_input`) is printed and saved in `mangle.log` |
-| `PRODUCT.vcf` | only with `--vcf` | truth VCF for each product |
+| `variants.vcf` | only with `--vcf` | one multi-sample truth VCF (see "Truth VCF") |
 | `plots/PRODUCT.svg` | only with `--plot` | dotplot of each product against the input (see "Quick visualisation of outputs") |
 
 `--zip` BGZF-compresses every FASTA written. BGZF is compatible with gzip, pggb, and minigraph-cactus (if using --cactus, the seqfile will point at the `.gz` files).
@@ -164,7 +164,7 @@ pixi run mangle -s spec.csv --ploidy 2 input.fasta
 
 Without `--ploidy` and with plain names, nothing changes: one haplotype, written as `0`.
 
-In the truth files (`variants.bed`, `resolved_catalogue.tsv`, VCFs) a variant's contig is `CONTIG_hapN` when ploidy is above 1, so you can tell which haplotype carries it, and its position is in that haplotype's own coordinates. `products.tsv` lengths add up all haplotypes. Output size grows with ploidy, and `--max_output_size` counts it.
+In the truth files (`variants.bed`, `resolved_catalogue.tsv`) a variant's contig is `CONTIG_hapN` when ploidy is above 1, so you can tell which haplotype carries it, and its position is in that haplotype's own coordinates. `products.tsv` lengths add up all haplotypes. Output size grows with ploidy, and `--max_output_size` counts it.
 
 With ploidy above 1 each haplotype is written to its own file (`product_0001_h1.fa`, `product_0001_h2.fa`), holding that haplotype of every contig, so each file is a single assembly for Cactus. `pggb.fa` still holds everything.
 
@@ -239,8 +239,12 @@ convention.
 
 ## Truth VCF
 
-Coordinates are in the **original reference frame**. A nested child is reported in its parent's unmodified frame (a SNP inside an inversion is reported where it sits on the reference, not where it ends up after reverse-complementing). `ins`/`del` use the VCF anchor-base convention, so their POS is one less than
-`ref_pos_1based` in `resolved_catalogue.tsv`. Variants inside inserted sequence are left out (no reference coordinate). The VCF is sites-only (no sample columns). SNPs carry real REF/ALT bases; the other types use symbolic ALTs (`<DEL>`, `<INS>`, `<INV>`, `<DUP>`, `<CNV>`) with `SVTYPE`, `SVLEN`, `END`, `CN` (dup/cnv) and `PARENT` (nested) in INFO. A spot check with `bcftools norm -f ref.fa -c e` (bcftools is in the pixi environment) reported no errors, but the test suite does not run it. Not yet provided: coordinates in each output sequence's own frame.
+`--vcf` writes a multi-sample `variants.vcf` with respect to the unmodified input (i.e. `product_0000`, or the first haplotype when ploidy >1).
+
+- `#CHROM` is the reference's PanSN name (`product_0000#0#chr1`).
+- Each product is listed as a sample column with a genotype (`0` = reference, `1`, `2`... = ALT number; phased genotypes for ploidy above one, e.g. `0|1`).
+- Alleles are real sequence, not symbolic
+- SNPs are bare, ins/del are anchored on the preceding base, inv replaces its region, and dup/cnv are written as the extra copies inserted after the anchor base (as pggb reports a repeat; `SVLEN` is the bases added, `CN` the total copy number). Types are also in INFO (`SVTYPE`, `SVLEN`, `END`, `CN`), plus `AC`, `AF`, `AN`, `NS` and the nesting level `LV` (and `PS`, the parent id).
 
 ## Options reference
 
@@ -285,7 +289,7 @@ Options:
           Do not emit the input sequence, only the products
 
       --vcf
-          Also write a truth VCF for each product
+          Also write one multi-sample truth VCF (variants.vcf; the input is the reference, so not with --drop_input)
 
       --pggb
           Write every output into one multi-sample FASTA (pggb.fa) for pggb, instead of per-product FASTAs (unless --cactus is also given)

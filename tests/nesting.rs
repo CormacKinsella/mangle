@@ -186,15 +186,23 @@ fn variants_avoid_n_runs() {
     }
 }
 
+/// `product_0000` (nothing) as the VCF reference plus one sample carrying every variant.
+fn ref_and_sample(n: usize) -> Vec<mangle::sets::OutSet> {
+    vec![
+        mangle::sets::OutSet { name: "product_0000".into(), active: vec![false; n] },
+        mangle::sets::OutSet { name: "product_0001".into(), active: vec![true; n] },
+    ]
+}
+
 #[test]
 fn vcf_is_sorted_with_children_at_parent_start() {
     for seed in 0..200 {
         let refs = random_ref(1500, seed);
         let spec = parse_spec("id,type,length,parent,copies,count,freq\np,inv,30,,,,\nc,del,5,p,,,\nd,ins,4,p,,,\ne,snp,,p,,,\nf,dup,6,p,,,\n").unwrap();
         let plan = resolve(&spec, &refs, seed, 10).unwrap();
-        let all = vec![true; plan.nodes.len()];
+        let sets = ref_and_sample(plan.nodes.len());
         let mut buf = Vec::new();
-        mangle::truth::write_vcf(&mut buf, &plan, &refs, &all, "t").unwrap();
+        mangle::truth::write_vcf(&mut buf, &plan, &refs, &sets).unwrap();
         let pos: Vec<usize> = String::from_utf8(buf)
             .unwrap()
             .lines()
@@ -211,7 +219,7 @@ fn vcf_omits_variants_inside_insertions() {
     let refs = random_ref(1500, 3);
     let plan = resolve(&parse_spec("id,type,length,parent,copies,count,freq\ni,ins,30,,,,\ns,snp,,i,,,\n").unwrap(), &refs, 1, 10).unwrap();
     let mut buf = Vec::new();
-    mangle::truth::write_vcf(&mut buf, &plan, &refs, &[true, true], "t").unwrap();
+    mangle::truth::write_vcf(&mut buf, &plan, &refs, &ref_and_sample(2)).unwrap();
     let t = String::from_utf8(buf).unwrap();
     assert!(t.contains("\ti\t") && !t.contains("\ts\t"));
 }
