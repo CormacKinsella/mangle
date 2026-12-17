@@ -2,3 +2,5 @@ target/
 outputs/
 .pixi/
 plots/
+builder*
+various*

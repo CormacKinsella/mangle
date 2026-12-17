@@ -1,37 +1,48 @@
 [workspace]
-authors = ["CormacKinsella <27350062+CormacKinsella@users.noreply.github.com>"]
-channels = ["conda-forge", "bioconda"]
-name = "mangle"
-platforms = ["linux-64"]
-version = "0.1.0"
+authors       = ["CormacKinsella <27350062+CormacKinsella@users.noreply.github.com>"]
+channels      = ["conda-forge", "bioconda"]
+name          = "mangle"
+platforms     = ["linux-64"]
+version       = "0.2.0"
+requires-pixi = ">=0.86"
 
 [dependencies]
-rust = ">=1.100.0,<1.101"
-bcftools = ">=1.25,<2"
-dnadotplot = ">=0.1.4,<0.2"
+rust        = ">=1.100.0,<1.101"
+bcftools    = ">=1.25,<2"
 cargo-audit = ">=0.22.1,<0.23"
+cargo-deny  = ">=0.22,<0.23"
 
 [tasks]
-build = "cargo build --release"
-test = "cargo test"
-audit = "cargo audit"
-mangle = { cmd = "target/release/mangle", depends-on = ["build"], description = "Build if needed, then run mangle. Usage: pixi run mangle -s <spec.tsv> <input.fasta>" }
+build  = "cargo build --release"
+test   = "cargo test"
+audit  = "cargo audit"
+deny   = "cargo deny check licenses"
+mangle = { cmd = "target/release/mangle", depends-on = ["build"], description = "Build if needed, then run mangle. Usage: pixi run mangle -s <spec.csv> <input.fasta>" }
 
-[tasks.plotspecific]
-cmd = "dnadotplot --revcompl --svg --window {{ window_size }} -o {{ output }} -1 {{ input1 }} -2 {{ input2 }}"
-args = [
-    { arg = "input1" },
-    { arg = "input2" },
-    { arg = "output" },
-    { arg = "window_size", default = "7" }
-]
-description = "Dotplot of two mangle products (one sequence each; a multi-record file only plots its first record). Usage: pixi run dotplot <input1.fa> <input2.fa> <output.png> [window_size], e.g. pixi run plotspecific outputs/original.fa outputs/var1.fa dotplot.png"
+[tasks.help]
+cmd         = "target/release/mangle --help"
+depends-on  = ["build"]
+description = "Short for `pixi run mangle --help`"
 
-[tasks.plots]
-cmd = "bash scripts/dotplot_all.sh {{ input_dir }} {{ output_dir }} {{ window_size }}"
+[tasks.example_variant]
+cmd         = "target/release/mangle examples/input.fasta --spec examples/variant_spec.csv"
+depends-on  = ["build"]
+description = "Default mangle run on examples/input.fasta with examples/variant_spec.csv (writes to outputs/)"
+
+[tasks.example_micro]
+cmd         = "target/release/mangle examples/input.fasta --spec examples/micro_spec.csv --outdir outputs/micro"
+depends-on  = ["build"]
+description = "Default mangle run on examples/input.fasta with examples/micro_spec.csv (writes to outputs/micro)"
+
+[tasks.example_pansn]
+cmd         = "target/release/mangle examples/panSN_input.fasta --spec examples/micro_spec.csv --outdir outputs/pansn"
+depends-on  = ["build"]
+description = "Run mangle on the PanSN-named, ploidy-2 examples/panSN_input.fasta with examples/micro_spec.csv (writes to outputs/pansn)"
+
+[tasks.product_variants]
+cmd = "bash scripts/product_variants.sh {{ outdir }} {{ product }}"
 args = [
-    { arg = "input_dir", default = "outputs" },
-    { arg = "output_dir", default = "plots" },
-    { arg = "window_size", default = "7" }
+    { arg = "outdir", default = "outputs" },
+    { arg = "product", default = "" }
 ]
-description = "All pairwise dotplots between the product fastas in a mangle output dir (all.fa skipped). Usage: pixi run plots [input_dir=outputs] [output_dir=plots] [window_size=7]; writes <A>_vs_<B>.png"
+description = "Full variant list of each product, from products.tsv + resolved_catalogue.tsv (works for id lists and ranges). Usage: pixi run product_variants [outdir=outputs] [product]; one id per line for a product, product<TAB>variant for all"
