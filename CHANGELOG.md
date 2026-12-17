@@ -12,6 +12,7 @@
 - Wording only: the README and `--ploidy` help now say a product is one "sample" (the PanSN/Cactus term) and that each haplotype is written to its own FASTA. No flags or output names changed.
 
 ### Added
+- Tagged releases are built by GitHub Actions (`.github/workflows/release.yml`): an x86-64 Linux binary (glibc 2.35 or newer) (`mangle-<tag>-x86_64-linux.tar.gz` + `.sha256`) is attached to the GitHub release, and an Ubuntu 24.04 container with the same binary is pushed to `ghcr.io/cormackinsella/mangle:<tag>` (and `latest`). The release build is now stripped and LTO-optimised.
 - The `pggb` command printed by `--pggb` adds `-s` (a quarter of the shortest contig) when contigs are under 20 kb. pggb's default segment length is 5000, and its mapper fails with "reference sketch is empty" on sequences shorter than that.
 - `--pggb` now also writes the faidx index pggb requires: `pggb.fa.fai` (and `pggb.fa.gz.fai` + `.gzi` with `--zip`), byte-identical to `samtools faidx`. Built while writing, no extra pass or samtools needed. Per-product FASTAs are not indexed.
 - The `cactus-pangenome` command printed by `--cactus` now includes `--gbz --vcf`, so Cactus also writes a GBZ graph, a snarls file and VCFs (`.raw.vcf.gz` keeps nested sites, `.vcf.gz` has top-level sites only).

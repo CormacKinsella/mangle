@@ -1,0 +1,45 @@
+name: release
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+*"]
+permissions:
+  contents: write   # create the GitHub release
+  packages: write   # push to ghcr.io
+jobs:
+  release:
+    runs-on: ubuntu-22.04   # old glibc (2.35) on purpose: binary runs on newer systems and the ubuntu:24.04 image
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match Cargo.toml version
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          [ "$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != Cargo.toml version $v"; exit 1; }
+      - run: cargo build --release --locked
+      - name: Smoke test and package
+        run: |
+          cp target/release/mangle .
+          ./mangle --help > /dev/null
+          name=mangle-${GITHUB_REF_NAME}-x86_64-linux
+          tar czf $name.tar.gz mangle
+          sha256sum $name.tar.gz > $name.tar.gz.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: mangle-*
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}   # lower-cased automatically
+          tags: |
+            type=raw,value=${{ github.ref_name }}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

@@ -49,6 +49,13 @@ mangle --version
 
 Re-run the `cargo install` line after changing the source to update the installed copy. The built binary does not need pixi, so it can be copied to a cluster as a single file (same Linux architecture and a compatible glibc).
 
+### Prebuilt binary and container
+Each release tag has a Linux x86-64 binary on the GitHub Releases page (needs glibc 2.35 or newer; otherwise build from source) and a container for pipelines such as Nextflow:
+```
+docker pull ghcr.io/cormackinsella/mangle:0.2.0
+```
+Pin an exact version rather than `latest` so runs are reproducible.
+
 ## Quick visualisation of outputs
 
 Add `--plot` to a normal run and every product that differs from the input gets a dotplot SVG in `<outdir>/plots/` (axes, contig labels, legend, embedded density image), one per haplotype, named like its FASTA (`product_0001.svg`, or `product_0001_h1.svg`, `product_0001_h2.svg` above ploidy 1). Haplotype H of the input (all its contigs) is on x and the same haplotype of the product on y; the origin is bottom-left on both axes, so unchanged sequence is a diagonal running bottom-left to top-right.
