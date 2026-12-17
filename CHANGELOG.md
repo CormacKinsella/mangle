@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.0] - unreleased
+## [0.2.0] - 20261217
 
 ### Changed
 - With several haplotypes, `variants.vcf` is now written against one reference haplotype only (the first, `product_0000#1#chr1`; the same one the `pggb`/`cactus` commands use) instead of against every haplotype of `product_0000`. Genotypes are phased, one value per haplotype (`0|1`), and `AN` counts every haplotype. Haploid output is unchanged.
