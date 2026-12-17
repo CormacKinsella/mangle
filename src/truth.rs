@@ -43,11 +43,12 @@ pub fn write_resolved_catalogue(w: &mut impl Write, plan: &Plan, refs: &Referenc
 
 /// One multi-sample VCF: the reference is `sets[0]` (the unmodified input; its first haplotype when there are several)
 /// and every other product is a sample with one phased genotype value per haplotype.
-/// Alleles are real sequence (ins/del anchored on the preceding base). A top-level variant is one row whose ALTs
+/// Alleles are real sequence (ins/del anchored on the preceding base, or the following one at the first base of a contig). A top-level variant is one row whose ALTs
 /// are the distinct sequences the products carry there (so a parent with children is multiallelic, as in pggb/vg).
 /// A child with a reference coordinate also gets its own row (`LV`, `PS`) in its parent's unmodified frame; a child
 /// inside inserted sequence has no coordinate and only appears inside its parent's alleles. Sites no product carries are skipped.
-/// Ins, del and (away from the contig start) dup/cnv are written against the base before them.
+/// Ins, del and (away from the contig start) dup/cnv are written against the base before them; a nested ins/del at the
+/// contig start has none, so it uses the base after.
 fn anchored(n: &crate::plan::Node) -> bool {
     matches!(n.kind, Kind::Ins | Kind::Del) || (matches!(n.kind, Kind::Dup | Kind::Cnv) && n.ref_pos > 0)
 }
@@ -60,9 +61,9 @@ pub fn write_vcf(w: &mut impl Write, plan: &Plan, refs: &Reference, sets: &[OutS
     let haps: Vec<usize> = refs.haps.iter().copied().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     let ref_hap = haps[0];
     let ref_idx = |c: usize| refs.haps.iter().zip(&refs.contigs).position(|(&h, n)| h == ref_hap && *n == refs.contigs[c]);
-    for c in 0..refs.seqs.len() {
+    for (c, name) in refs.contigs.iter().enumerate() {
         if ref_idx(c).is_none() {
-            anyhow::bail!("the VCF is written against haplotype {ref_hap}, which has no contig '{}'", refs.contigs[c]);
+            anyhow::bail!("the VCF is written against haplotype {ref_hap}, which has no contig '{name}'");
         }
     }
     let chrom = |c: usize| format!("{}#{}#{}", ref_name, ref_hap, refs.contigs[c]);
@@ -104,9 +105,19 @@ pub fn write_vcf(w: &mut impl Write, plan: &Plan, refs: &Reference, sets: &[OutS
         let n = &plan.nodes[i];
         let contig = n.contig;
         let seq = &refs.seqs[contig];
-        let anchor: Vec<u8> = if anchored(n) { vec![seq[n.ref_pos.saturating_sub(1)]] } else { Vec::new() };
+        // an ins/del at the first base of a contig (only possible for a nested one) has no base before it: anchor on the base after
+        let post = anchored(n) && n.ref_pos == 0;
+        let anchor: Vec<u8> = match (anchored(n), post) {
+            (false, _) => Vec::new(),
+            (true, false) => vec![seq[n.ref_pos - 1]],
+            (true, true) => match seq.get(n.span()) {
+                Some(&b) => vec![b],
+                None => continue, // deletes the whole contig: nothing to anchor on
+            },
+        };
+        let with_anchor = |body: &[u8]| up(if post { [body, anchor.as_slice()].concat() } else { [anchor.as_slice(), body].concat() });
         let span = &seq[n.ref_pos..n.ref_pos + n.span()];
-        let mut ref_allele = up([anchor.as_slice(), span].concat());
+        let mut ref_allele = with_anchor(span);
         let mut alts: Vec<String> = Vec::new();
         let mut gts: Vec<usize> = samples
             .iter()
@@ -114,7 +125,7 @@ pub fn write_vcf(w: &mut impl Write, plan: &Plan, refs: &Reference, sets: &[OutS
                 if !s.active[i] {
                     return 0;
                 }
-                let a = up([anchor.as_slice(), &apply::realise(plan, refs, &s.active, i)].concat());
+                let a = with_anchor(&apply::realise(plan, refs, &s.active, i));
                 if a == ref_allele {
                     return 0;
                 }

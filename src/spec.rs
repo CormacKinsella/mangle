@@ -1,7 +1,7 @@
 //! Variant-catalogue parsing.
 //!
 //! Format: CSV, one variant per line, `#` comments (whole line or
-//! after the data). The first line must be a header naming every column (any order); an empty cell is a blank value.
+//! after the data; blank lines, rows of only commas and a leading byte-order mark, as Excel writes, are ignored). The first line must be a header naming every column (any order); an empty cell is a blank value.
 //!
 //! ```text
 //! id,type,length,parent,copies,count,freq
@@ -197,10 +197,13 @@ pub fn parse_spec_warn(text: &str) -> Result<(Vec<VarSpec>, Vec<String>)> {
     let mut header: Option<[usize; 7]> = None;
     let mut ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut total = 0usize; // variants after counts are expanded
+    // Excel's "CSV UTF-8" starts the file with a byte-order mark, which would corrupt the first column name
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for (ln, line) in text.lines().enumerate() {
         // everything from a `#` onwards is a comment (ids and numbers never contain one)
         let line = line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
+        // blank lines, and rows of only commas (what Excel writes for empty rows)
+        if line.chars().all(|c| c == ',' || c.is_whitespace()) {
             continue;
         }
         let Some(col) = header else {
@@ -470,6 +473,13 @@ mod tests {
         assert!(e.contains("more than its parent"), "{e}");
         // one parent can't hold two copies of a child
         assert!(t("", "2").is_err());
+    }
+
+    #[test]
+    fn excel_exports_parse() {
+        // byte-order mark, CRLF line ends and trailing rows of bare commas
+        let s = parse_spec("\u{feff}id,type,length,parent,copies,count,freq\r\na,inv,10,,,,\r\n,,,,,,\r\n,,,,,,\r\n").unwrap();
+        assert_eq!(s.len(), 1);
     }
 
     #[test]

@@ -244,3 +244,25 @@ fn parent_id_case_does_not_matter_when_resolving() {
     let plan = resolve(&parse_spec("id,type,length,parent,copies,count,freq\nA,inv,100,,,,\nb,snp,,a,,,\n").unwrap(), &refs, 1, 10).unwrap();
     assert_eq!(plan.nodes[1].parent, Some(0));
 }
+
+/// Every VCF row's REF must be the reference bases at POS, including children at the very start of a contig
+/// (no base before them to anchor on). A 30 bp contig with a 28 bp parent puts children at position 1 often.
+#[test]
+fn vcf_ref_alleles_match_the_reference_even_at_contig_start() {
+    let mut at_start = 0;
+    for seed in 0..300 {
+        let refs = random_ref(30, seed);
+        let spec = parse_spec("id,type,length,parent,copies,count,freq\np,inv,28,,,,\nd,del,5,p,,,\ni,ins,4,p,,,\n").unwrap();
+        let plan = resolve(&spec, &refs, seed, 0).unwrap();
+        let mut buf = Vec::new();
+        mangle::truth::write_vcf(&mut buf, &plan, &refs, &ref_and_sample(plan.nodes.len())).unwrap();
+        for l in String::from_utf8(buf).unwrap().lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = l.split('\t').collect();
+            let pos: usize = f[1].parse().unwrap();
+            at_start += usize::from(pos == 1 && f[2] != "p");
+            let want = String::from_utf8_lossy(&refs.seqs[0][pos - 1..pos - 1 + f[3].len()]).to_ascii_uppercase();
+            assert_eq!(f[3], want, "seed {seed}: {l}");
+        }
+    }
+    assert!(at_start > 0, "the test never exercised a child at the contig start");
+}

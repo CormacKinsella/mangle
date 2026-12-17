@@ -52,6 +52,8 @@
 - Tests for the size estimate (it matches the bytes actually written) and for the limit itself.
 
 ### Fixed
+- `variants.vcf`: a nested insertion or deletion at the very first base of a contig wrote a wrong REF allele (the first base was repeated). It is now anchored on the base after it, as the VCF spec prescribes for position 1.
+- Variant catalogues saved from Excel now load: a leading byte-order mark (which made the first column name unreadable) is ignored, and rows of bare commas (`,,,,,,`) are skipped like blank lines.
 - Comments in the catalogue can now follow a variant on the same line (`a inv 100 .  # note`). Before, only whole-line comments worked and an inline one gave a confusing "bad copies" error.
 - `.`, `-`, `0` and `none` (any case) can no longer be used as variant ids, since in the parent column they mean "no parent" and the variant could never be nested under.
 - `--line_width` now accepts only 60 to 80 and says so otherwise (`0` used to be silently treated as `1`, giving one base per line). The default is now 70, matching NCBI style.

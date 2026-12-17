@@ -244,7 +244,7 @@ convention.
 - `#CHROM` is the reference's PanSN name (`product_0000#0#chr1`).
 - Each product is listed as a sample column with a genotype (`0` = reference, `1`, `2`... = ALT number; phased genotypes for ploidy above one, e.g. `0|1`).
 - Alleles are real sequence, not symbolic
-- SNPs are bare, ins/del are anchored on the preceding base, inv replaces its region, and dup/cnv are written as the extra copies inserted after the anchor base (as pggb reports a repeat; `SVLEN` is the bases added, `CN` the total copy number). Types are also in INFO (`SVTYPE`, `SVLEN`, `END`, `CN`), plus `AC`, `AF`, `AN`, `NS` and the nesting level `LV` (and `PS`, the parent id).
+- SNPs are bare, ins/del are anchored on the preceding base (on the following base when the variant is at the first base of a contig), inv replaces its region, and dup/cnv are written as the extra copies inserted after the anchor base (as pggb reports a repeat; `SVLEN` is the bases added, `CN` the total copy number). Types are also in INFO (`SVTYPE`, `SVLEN`, `END`, `CN`), plus `AC`, `AF`, `AN`, `NS` and the nesting level `LV` (and `PS`, the parent id).
 
 ## Options reference
 
