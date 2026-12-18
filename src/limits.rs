@@ -76,11 +76,14 @@ pub struct OutputShape {
 pub fn estimate_output_bytes(plan: &Plan, refs: &Reference, sets: &[OutSet], shape: &OutputShape) -> u64 {
     let width = shape.line_width.max(1) as u64;
     let mut total: u64 = 0;
-    for s in sets {
+    // above ploidy 1 the reference's first haplotype is written as the sample `product_0000_ref` (haplotype field 0, same width)
+    let first_hap = refs.haps.iter().copied().min().unwrap_or(0);
+    for (i, s) in sets.iter().enumerate() {
         let mut per_product: u64 = 0;
         for (c, contig) in refs.contigs.iter().enumerate() {
             let len = contig_len(plan, refs, &s.active, c) as u64;
-            let header = (s.name.len() + contig.len() + refs.haps[c].to_string().len() + 4) as u64; // '>' name '#' hap '#' contig '\n'
+            let ref_suffix = if i == 0 && first_hap > 0 && refs.haps[c] == first_hap { "_ref".len() } else { 0 };
+            let header = (s.name.len() + ref_suffix + contig.len() + refs.haps[c].to_string().len() + 4) as u64; // '>' name '#' hap '#' contig '\n'
             per_product = per_product.saturating_add(header).saturating_add(len).saturating_add(len.div_ceil(width));
         }
         total = total.saturating_add(per_product);

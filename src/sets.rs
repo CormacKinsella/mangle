@@ -78,12 +78,10 @@ fn mix_sets(plan: &Plan, mix: &MixParams) -> Vec<Vec<bool>> {
     sets
 }
 
-pub fn build_sets(plan: &Plan, mode: Mode, drop_original: bool, mix: &MixParams) -> Vec<OutSet> {
+pub fn build_sets(plan: &Plan, mode: Mode, mix: &MixParams) -> Vec<OutSet> {
     let n = plan.nodes.len();
-    let mut sets: Vec<Vec<bool>> = Vec::new();
-    if !drop_original {
-        sets.push(vec![false; n]);
-    }
+    // `product_0000` is the unmodified input
+    let mut sets: Vec<Vec<bool>> = vec![vec![false; n]];
     match mode {
         Mode::Ladder => {
             for k in 1..=n {
@@ -103,11 +101,8 @@ pub fn build_sets(plan: &Plan, mode: Mode, drop_original: bool, mix: &MixParams)
             }
         }
     }
-    // Padding fits the total including `product_0000`, whether or not it is written (`--drop_input`), so the same
-    // spec gives the same file names either way and a rerun overwrites instead of leaving duplicates. Min 4 digits.
-    // Ranks follow output order: `product_0000` is the unmodified input, so with `--drop_input` the first product is 1.
-    // Every other set gets its own number, including a mix product that carries no variants.
-    let offset = usize::from(drop_original);
-    let width = (sets.len() + offset).to_string().len().max(4);
-    sets.into_iter().enumerate().map(|(i, active)| OutSet { name: product_name(i + offset, width), active }).collect()
+    // Padding fits the total including `product_0000`. Every set gets its own number, including a mix product that
+    // carries no variants. Min 4 digits.
+    let width = sets.len().to_string().len().max(4);
+    sets.into_iter().enumerate().map(|(i, active)| OutSet { name: product_name(i, width), active }).collect()
 }

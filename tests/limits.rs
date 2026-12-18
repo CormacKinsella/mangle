@@ -31,7 +31,7 @@ fn computed_lengths_match_rendered_sequence() {
         let refs = random_ref(3000, seed);
         let plan = resolve(&parse_spec(SPEC).unwrap(), &refs, seed, 10).unwrap();
         for mode in [Mode::Ladder, Mode::Star] {
-            for s in build_sets(&plan, mode, false, &Default::default()) {
+            for s in build_sets(&plan, mode, &Default::default()) {
                 for c in 0..2 {
                     assert_eq!(contig_len(&plan, &refs, &s.active, c), render_contig_vec(&plan, &refs, &s.active, c).len(), "seed {seed} {}", s.name);
                 }
@@ -45,7 +45,7 @@ fn estimate_equals_bytes_actually_written() {
     for width in [1usize, 7, 80, 100_000] {
         let refs = random_ref(3000, 5);
         let plan = resolve(&parse_spec(SPEC).unwrap(), &refs, 5, 10).unwrap();
-        let sets = build_sets(&plan, Mode::Ladder, false, &Default::default());
+        let sets = build_sets(&plan, Mode::Ladder, &Default::default());
         let mut written = 0u64;
         for s in &sets {
             let mut buf: Vec<u8> = Vec::new();
@@ -66,13 +66,11 @@ fn estimate_equals_bytes_actually_written() {
 }
 
 #[test]
-fn drop_input_and_pggb_change_the_estimate() {
+fn pggb_changes_the_estimate() {
     let refs = random_ref(3000, 9);
     let plan = resolve(&parse_spec(SPEC).unwrap(), &refs, 9, 10).unwrap();
-    let with = build_sets(&plan, Mode::Star, false, &Default::default());
-    let without = build_sets(&plan, Mode::Star, true, &Default::default());
-    let (e_with, e_without) = (estimate_output_bytes(&plan, &refs, &with, &shape(false)), estimate_output_bytes(&plan, &refs, &without, &shape(false)));
-    assert!(e_with > e_without, "the unchanged input is counted unless dropped");
+    let with = build_sets(&plan, Mode::Star, &Default::default());
+    let e_with = estimate_output_bytes(&plan, &refs, &with, &shape(false));
     assert_eq!(estimate_output_bytes(&plan, &refs, &with, &shape(true)), 2 * e_with);
     let pggb_only = OutputShape { products: false, ..shape(true) };
     assert_eq!(estimate_output_bytes(&plan, &refs, &with, &pggb_only), e_with, "--pggb alone writes one copy");
@@ -82,7 +80,7 @@ fn drop_input_and_pggb_change_the_estimate() {
 fn limit_is_enforced() {
     let refs = random_ref(3000, 9);
     let plan = resolve(&parse_spec(SPEC).unwrap(), &refs, 9, 10).unwrap();
-    let sets = build_sets(&plan, Mode::Ladder, false, &Default::default());
+    let sets = build_sets(&plan, Mode::Ladder, &Default::default());
     let est = estimate_output_bytes(&plan, &refs, &sets, &shape(false));
     assert_eq!(check_output_size(&plan, &refs, &sets, &shape(false), est).unwrap(), est);
     let err = check_output_size(&plan, &refs, &sets, &shape(false), est - 1).unwrap_err().to_string();
@@ -177,18 +175,16 @@ fn absurdly_long_variant_is_an_error_not_a_panic() {
 #[test]
 fn product_numbers_are_padded_to_fit_the_run() {
     let refs = random_ref(200_000, 3);
-    let names = |n: usize, drop: bool| {
+    let names = |n: usize| {
         let spec: String = std::iter::once("id,type,length,parent,copies,count,freq\n".to_string()).chain((1..=n).map(|i| format!("v{i},snp,,,,,\n"))).collect();
         let plan = resolve(&parse_spec(&spec).unwrap(), &refs, 1, 0).unwrap();
-        build_sets(&plan, Mode::Ladder, drop, &Default::default()).into_iter().map(|s| s.name).collect::<Vec<_>>()
+        build_sets(&plan, Mode::Ladder, &Default::default()).into_iter().map(|s| s.name).collect::<Vec<_>>()
     };
-    let small = names(3, false);
+    let small = names(3);
     assert_eq!(small, ["product_0000", "product_0001", "product_0002", "product_0003"]);
-    assert_eq!(names(9998, false).last().unwrap(), "product_9998"); // 9999 products including product_0000: 4 digits
-    let edge = names(9999, false); // 10000 products including product_0000: 5 digits
+    assert_eq!(names(9998).last().unwrap(), "product_9998"); // 9999 products including product_0000: 4 digits
+    let edge = names(9999); // 10000 products including product_0000: 5 digits
     assert_eq!((edge[0].as_str(), edge[9999].as_str()), ("product_00000", "product_09999"));
-    assert_eq!(names(9999, true)[0], "product_00001"); // same names with --drop_input, minus product_00000
-    assert_eq!(names(3, true)[0], "product_0001");
 }
 
 #[test]

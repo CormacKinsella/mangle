@@ -65,11 +65,7 @@ struct Args {
     #[arg(long = "allow_overwrite", alias = "allow-overwrite")]
     allow_overwrite: bool,
 
-    /// Do not emit the input sequence, only the products
-    #[arg(long = "drop_input", aliases = ["drop-input", "drop_original", "drop-original"])]
-    drop_input: bool,
-
-    /// Also write one multi-sample truth VCF (variants.vcf; the input is the reference, so not with --drop_input)
+    /// Also write one multi-sample truth VCF (variants.vcf; the unmodified input is the reference)
     #[arg(long)]
     vcf: bool,
 
@@ -194,7 +190,7 @@ fn main() -> Result<()> {
     }
     let plan = plan::resolve(&specs, &refs, a.seed, a.min_gap)?;
     let mix = MixParams { products, freq: a.freq.unwrap_or(spec::Freq::Unset), seed: a.seed };
-    let sets = build_sets(&plan, a.mode, a.drop_input, &mix);
+    let sets = build_sets(&plan, a.mode, &mix);
     // Size check before anything is written. Haplotypes are records in `refs`, so no extra multiplier.
     // Per-product FASTAs: always, except for pggb alone (it only needs pggb.fa). Cactus needs them.
     let products = !a.pggb || a.cactus;
@@ -207,9 +203,6 @@ fn main() -> Result<()> {
             plot::check_len((0..refs.seqs.len()).map(|ci| apply::contig_len(&plan, &refs, &s.active, ci)).sum(), &s.name)?;
         }
     }
-    if a.vcf && a.drop_input {
-        bail!("--vcf needs the unmodified input as its reference, so it cannot be combined with --drop_input");
-    }
     fs::create_dir_all(&a.outdir)?;
     // One FASTA per haplotype above ploidy 1 (`product_0001_h1.fa`), so each file is a single haplotype assembly.
     let hap_ids: Vec<usize> = refs.haps.iter().copied().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
@@ -219,8 +212,14 @@ fn main() -> Result<()> {
     let product_ext = if a.zip { "fa.gz" } else { "fa" };
     let pggb_file = if a.zip { "pggb.fa.gz" } else { "pggb.fa" };
     let abs_out = fs::canonicalize(&a.outdir).with_context(|| format!("resolving {}", a.outdir.display()))?;
-    // The reference is the unmodified input when it is written, else the first product (its first haplotype above ploidy 1).
-    let reference = if ploidy > 1 { format!("{}#{}", sets[0].name, hap_ids[0]) } else { sets[0].name.clone() };
+    // The reference is the unmodified input. Cactus wants a haploid reference sample and rejects any other sample whose
+    // name starts with it, and pggb/vg picks reference paths by name prefix too. So above ploidy 1 its first haplotype is
+    // written as the sample `product_0000_ref` (PanSN haplotype 0); its other haplotypes stay `product_0000#2`, ... and so
+    // still get a genotype column (`.|0`), since `product_0000` is not prefixed by `product_0000_ref`.
+    let reference = if ploidy > 1 { format!("{}_ref", sets[0].name) } else { sets[0].name.clone() };
+    let is_ref_hap = |name: &str, h: usize| ploidy > 1 && name == sets[0].name && h == hap_ids[0];
+    // (sample, haplotype field) as written in FASTA headers and the Cactus seqfile
+    let sample_hap = |name: &str, h: usize| if is_ref_hap(name, h) { (reference.clone(), 0) } else { (name.to_string(), h) };
     let cactus_cmd = a.cactus.then(|| {
         format!(
             "# Minigraph-Cactus command outline, valid for cactus v4.0.0\n\
@@ -264,11 +263,10 @@ fn main() -> Result<()> {
         if a.mode == Mode::Mix {
             writeln!(l, "n_products: {}", mix.products)?;
             writeln!(l, "freq: {}", a.freq.map_or("skewed random".to_string(), |f| format!("{f:?}")))?;
-            // the unmodified input (first set, unless dropped) is not one of the mixed products
-            let empty = sets.iter().skip(usize::from(!a.drop_input)).filter(|s| !s.active.iter().any(|&x| x)).count();
+            // the unmodified input (first set) is not one of the mixed products
+            let empty = sets.iter().skip(1).filter(|s| !s.active.iter().any(|&x| x)).count();
             writeln!(l, "products_without_variants: {empty} of {}", mix.products)?;
         }
-        writeln!(l, "drop_input: {}", a.drop_input)?;
         writeln!(l, "min_gap: {}", a.min_gap)?;
         writeln!(l, "vcf: {}", a.vcf)?;
         writeln!(l, "pggb: {}", a.pggb)?;
@@ -298,11 +296,12 @@ fn main() -> Result<()> {
         Ok(())
     })?;
     if a.cactus {
-        // One line per haplotype FASTA: sample name, tab, FASTA. Above ploidy 1 the sample is `product_NNNN#HAP`.
+        // One line per haplotype FASTA: sample name, tab, FASTA. Above ploidy 1 the sample is `product_NNNN#HAP`
+        // (the reference haplotype is `product_0000_ref`).
         write_file(&abs_out.join("cactus_seqfile.txt"), |w| {
             for s in &sets {
                 for &h in &hap_ids {
-                    let sample = if ploidy > 1 { format!("{}#{h}", s.name) } else { s.name.clone() };
+                    let sample = if is_ref_hap(&s.name, h) { reference.clone() } else if ploidy > 1 { format!("{}#{h}", s.name) } else { s.name.clone() };
                     writeln!(w, "{sample}\t{}", abs_out.join(format!("{}.{product_ext}", hap_file(&s.name, h))).display())?;
                 }
             }
@@ -338,7 +337,8 @@ fn main() -> Result<()> {
             let mut w = FastaWriter::new(outs, a.line_width, a.pggb.then_some(&mut fai));
             for ci in (0..refs.names.len()).filter(|&ci| refs.haps[ci] == h) {
                 // PanSN naming: sample#haplotype#contig
-                w.begin(&format!("{}#{}#{}", s.name, h, refs.contigs[ci]))?;
+                let (sample, hap) = sample_hap(&s.name, h);
+                w.begin(&format!("{sample}#{hap}#{}", refs.contigs[ci]))?;
                 apply::render_contig(&plan, &refs, &s.active, ci, &mut |b| w.seq(b))?;
                 w.end()?;
             }

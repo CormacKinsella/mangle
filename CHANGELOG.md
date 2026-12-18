@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.1] - 20261218
+
+### Changed
+- Above ploidy 1, haplotype 1 of the unmodified input (i.e. "product_0000#1") is now designated as a standalone haploid sample, `product_0000_ref`. The fasta file name is unchanged, but the FASTA header becomes, e.g.: `product_0000_ref#0#chr1`. It also changes the Cactus seqfile sample name, the cactus `--reference` suggestion, pggb `-V` suggestion, and the VCF reference `#CHROM` column.
+- Haplotypes other than number 1, e.g.: `product_0000#2` remain unchanged. They will now appear as a `product_0000` column when run through graph builders + vg deconstruct, with the first haplotype always represented as missing (`.|0`). That missing genotype (`.`) by definition is the reference allele (`0`).
+- Reasoning: cactus needs a haploid reference and refuses additional seqfile rows sharing that prefix. If a diploid sample is in the seqfile (product_0000#1 & #2), one haplotype cannot be selected as the reference.
+- `pggb` on the flipside did accept such references, however the other haplotype got no genotype.
+- File names are unchanged. Ploidy 1 is unchanged.
+- Known rough edge: product_0000 does not appear as a genotype column in mangle's vcf. If starting from a haploid input, or a panSN input with identical haplotypes, this is not an issue. The edge case is when a user provides a panSN input in which the haplotypes *already* differ. Since mangle didn't introduce those variants, it doesn't know about them. Graph builders on the other hand *will* detect these differences between haplotypes and they'll be found in the product_0000 genotype column, and other products that inherit them. User caution is therefore required when introducing multiple variant sources, as this could complicate interpretation.
+
+### Removed
+- `--drop_input` (and its aliases). `product_0000`, the unmodified input, is now always written and is always the reference.
+
 ## [0.2.0] - 20261217
 
 ### Changed

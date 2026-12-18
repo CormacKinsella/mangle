@@ -18,8 +18,8 @@ fn plan(rows: &str, seed: u64) -> Plan {
 
 fn mix(plan: &Plan, products: usize, seed: u64) -> Vec<Vec<bool>> {
     let p = MixParams { products, freq: Freq::Unset, seed };
-    // product_0000 (unmodified) comes first and is dropped here
-    build_sets(plan, Mode::Mix, true, &p).into_iter().map(|s| s.active).collect()
+    // product_0000 (unmodified) comes first and is skipped here
+    build_sets(plan, Mode::Mix, &p).into_iter().skip(1).map(|s| s.active).collect()
 }
 
 #[test]
@@ -86,10 +86,10 @@ fn freq_sets_how_many_products_carry_a_variant() {
 }
 
 #[test]
-fn mix_adds_the_unmodified_product_unless_dropped() {
+fn mix_adds_the_unmodified_product() {
     let p = plan("s,snp,,,,5,\n", 4);
     let params = MixParams { products: 6, ..Default::default() };
-    let with = build_sets(&p, Mode::Mix, false, &params);
+    let with = build_sets(&p, Mode::Mix, &params);
     assert_eq!(with.len(), 7);
     assert!(!with[0].active.iter().any(|&x| x));
     assert_eq!(with[0].name, "product_0000");
@@ -151,7 +151,7 @@ fn realized_freq_matches_the_request_even_when_products_end_up_empty() {
     // --freq fills blank cells the same way
     let p = plan("s,snp,,,,40,\n", 5);
     let params = MixParams { products: 20, freq: Freq::Fixed(0.25), seed: 5 };
-    let sets: Vec<_> = build_sets(&p, Mode::Mix, true, &params).into_iter().map(|s| s.active).collect();
+    let sets: Vec<_> = build_sets(&p, Mode::Mix, &params).into_iter().skip(1).map(|s| s.active).collect();
     for i in 0..p.nodes.len() {
         assert_eq!(sets.iter().filter(|s| s[i]).count(), 5);
     }

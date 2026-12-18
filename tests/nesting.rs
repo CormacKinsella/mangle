@@ -18,19 +18,16 @@ const INV_SNP: &str = "id,type,length,parent,copies,count,freq\nvar1,inversion,4
 fn user_example_gives_three_then_two() {
     let refs = random_ref(2000, 1);
     let plan = resolve(&parse_spec(INV_SNP).unwrap(), &refs, 7, 10).unwrap();
-    let all = build_sets(&plan, Mode::Ladder, false, &Default::default());
+    let all = build_sets(&plan, Mode::Ladder, &Default::default());
     let names: Vec<_> = all.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["product_0000", "product_0001", "product_0002"]);
-    let dropped = build_sets(&plan, Mode::Ladder, true, &Default::default());
-    assert_eq!(dropped.len(), 2);
-    assert_eq!(dropped[0].name, "product_0001");
 }
 
 #[test]
 fn original_is_identical_to_input() {
     let refs = random_ref(2000, 2);
     let plan = resolve(&parse_spec(INV_SNP).unwrap(), &refs, 3, 10).unwrap();
-    let original = &build_sets(&plan, Mode::Ladder, false, &Default::default())[0];
+    let original = &build_sets(&plan, Mode::Ladder, &Default::default())[0];
     assert_eq!(render_contig_vec(&plan, &refs, &original.active, 0), refs.seqs[0]);
 }
 
@@ -39,7 +36,7 @@ fn snp_inside_inversion_is_complemented_at_mirrored_position() {
     for seed in 0..50 {
         let refs = random_ref(1500, 100 + seed);
         let plan = resolve(&parse_spec(INV_SNP).unwrap(), &refs, seed, 10).unwrap();
-        let sets = build_sets(&plan, Mode::Ladder, false, &Default::default());
+        let sets = build_sets(&plan, Mode::Ladder, &Default::default());
         let inv_only = render_contig_vec(&plan, &refs, &sets[1].active, 0);
         let both = render_contig_vec(&plan, &refs, &sets[2].active, 0);
         let (inv, snp) = (&plan.nodes[0], &plan.nodes[1]);
@@ -83,7 +80,7 @@ fn variant_position_is_stable_across_outputs() {
     let refs = random_ref(4000, 4);
     let spec = parse_spec("id,type,length,parent,copies,count,freq\na,del,30,,,,\nb,inv,60,,,,\nc,snp,,,,,\n").unwrap();
     let plan = resolve(&spec, &refs, 11, 10).unwrap();
-    let sets = build_sets(&plan, Mode::Ladder, false, &Default::default());
+    let sets = build_sets(&plan, Mode::Ladder, &Default::default());
     let a = &plan.nodes[0];
     let one = render_contig_vec(&plan, &refs, &sets[1].active, 0);
     let all = render_contig_vec(&plan, &refs, &sets[3].active, 0);
@@ -127,7 +124,7 @@ fn cnv_with_nested_snp_modifies_one_copy() {
     let refs = random_ref(2000, 6);
     let spec = parse_spec("id,type,length,parent,copies,count,freq\nu,cnv,25,,4,,\ns,snp,,u,,,\n").unwrap();
     let plan = resolve(&spec, &refs, 2, 10).unwrap();
-    let sets = build_sets(&plan, Mode::Ladder, false, &Default::default());
+    let sets = build_sets(&plan, Mode::Ladder, &Default::default());
     let u = &plan.nodes[0];
     let out = render_contig_vec(&plan, &refs, &sets[2].active, 0);
     assert_eq!(out.len(), refs.seqs[0].len() + 3 * u.len);
@@ -144,7 +141,7 @@ fn snp_inside_insertion_lands_in_inserted_sequence() {
     let refs = random_ref(2000, 8);
     let spec = parse_spec("id,type,length,parent,copies,count,freq\ni,ins,30,,,,\ns,snp,,i,,,\n").unwrap();
     let plan = resolve(&spec, &refs, 3, 10).unwrap();
-    let sets = build_sets(&plan, Mode::Ladder, false, &Default::default());
+    let sets = build_sets(&plan, Mode::Ladder, &Default::default());
     let i = &plan.nodes[0];
     let s = &plan.nodes[1];
     let ins_only = render_contig_vec(&plan, &refs, &sets[1].active, 0);
@@ -161,7 +158,7 @@ fn case_is_preserved_through_inversion() {
     let refs = Reference::from_pairs(&[("c", &"acgtNNACGTacgt".repeat(20))]);
     let spec = parse_spec("id,type,length,parent,copies,count,freq\nv,inv,10,,,,\n").unwrap();
     let plan = resolve(&spec, &refs, 1, 0).unwrap();
-    let sets = build_sets(&plan, Mode::Ladder, false, &Default::default());
+    let sets = build_sets(&plan, Mode::Ladder, &Default::default());
     let out = render_contig_vec(&plan, &refs, &sets[1].active, 0);
     assert_eq!(out.len(), refs.seqs[0].len());
     assert!(out.iter().all(|b| b"acgtACGTNn".contains(b)));
@@ -171,7 +168,7 @@ fn case_is_preserved_through_inversion() {
 fn single_mode_includes_ancestors() {
     let refs = random_ref(2000, 1);
     let plan = resolve(&parse_spec("id,type,length,parent,copies,count,freq\na,inv,30,,,,\nb,snp,,a,,,\nc,del,10,,,,\n").unwrap(), &refs, 1, 10).unwrap();
-    let names: Vec<_> = build_sets(&plan, Mode::Star, false, &Default::default()).into_iter().map(|s| s.name).collect();
+    let names: Vec<_> = build_sets(&plan, Mode::Star, &Default::default()).into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["product_0000", "product_0001", "product_0002", "product_0003"]);
 }
 

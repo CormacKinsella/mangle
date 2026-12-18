@@ -144,7 +144,7 @@ Individual variants are limited in how much they can add to the sequence, becaus
 | `mangle.log` | always | exact command line, all parameters (including defaults such as `line_width` and the output directory), warnings, md5 of the input FASTA and of the variant catalogue |
 | `variants.bed` | always | every variant that has an original-reference coordinate, 0-based; insertions are zero-length (see "Column reference") |
 | `pggb.fa` | only with `--pggb` | every output sequence in one multi-sample FASTA, ready for [pggb](https://github.com/pangenome/pggb). The `pggb` command is printed and saved in `mangle.log`; for contigs under 20 kb it adds `-s`. Relevant faidx index files are generated per pggb requirements |
-| `cactus_seqfile.txt` | only with `--cactus` | Minigraph-Cactus (v4) seqfile: one `product_NNNN<TAB>/absolute/path/product_NNNN.fa` line per product (per haplotype above ploidy 1: `product_NNNN#1<TAB>.../product_NNNN_h1.fa`, ...). The `cactus-pangenome` command (with `--gbz --vcf`, and `--reference` set to the first product (its first haplotype above ploidy 1), i.e. the unmodified input unless `--drop_input`) is printed and saved in `mangle.log` |
+| `cactus_seqfile.txt` | only with `--cactus` | Minigraph-Cactus (v4) seqfile: one `product_NNNN<TAB>/absolute/path/product_NNNN.fa` line per product (per haplotype above ploidy 1: `product_NNNN#1<TAB>.../product_NNNN_h1.fa`, ...; the reference's first haplotype is the sample `product_0000_ref`, see [Reference sample above ploidy 1](#reference-sample-above-ploidy-1)). The `cactus-pangenome` command (with `--gbz --vcf`, and `--reference` set to `product_0000`, the unmodified input, or `product_0000_ref` above ploidy 1) is printed and saved in `mangle.log` |
 | `variants.vcf` | only with `--vcf` | one multi-sample truth VCF (see "Truth VCF") |
 | `plots/PRODUCT.svg` | only with `--plot` | dotplot of each product against the input (see "Quick visualisation of outputs") |
 
@@ -179,6 +179,12 @@ Ploidy is limited to 12 (about the most seen in animals); more is refused, from 
 
 Not supported yet: homozygous variants (a variant on every haplotype).
 
+### Reference sample above ploidy 1
+
+Cactus needs a haploid reference sample and refuses any other sample whose name starts with the reference's; pggb (`vg deconstruct`) also picks reference paths by name prefix, and with `-V product_0000#1` the reference's other haplotype gets no genotype column. So above ploidy 1, haplotype 1 of `product_0000` is written as its own sample, `product_0000_ref` (header `product_0000_ref#0#chr1`, in the per-product FASTA, `pggb.fa` and the Cactus seqfile), and `--reference` / `-V` use that name. The other haplotypes keep the product name (`product_0000#2#chr1`) and appear as a `product_0000` column in the pggb/Cactus VCF (`.|0`: haplotype 1 is the reference and has no call). `product_0000` is not prefixed by `product_0000_ref`, which is what Cactus's prefix check looks at. Files keep their names (`product_0000_h1.fa`). With ploidy 1 nothing changes: the reference is `product_0000`.
+
+Plain-FASTA `--ploidy N` makes the haplotypes of `product_0000` identical, so the extra columns there carry no information; with PanSN input they can differ.
+
 ## Sequence names
 
 Every FASTA record is named `PRODUCT#HAP#CONTIG` ([PanSN](https://github.com/pangenome/PanSN-spec)) for compatibility with graph building tools.
@@ -197,6 +203,7 @@ With ploidy 1, these headers are kept under `--cactus` too. Cactus takes the sam
 | `>chr1` | `--ploidy 2` | first product | `>product_0001#1#chr1`, `>product_0001#2#chr1` |
 | `>HG002#1#chr1` only | 1 (from header) | first product | `>product_0001#0#chr1` |
 | `>HG002#1#chr1`, `>HG002#2#chr1` | 2 (from headers) | first product | `>product_0001#1#chr1`, `>product_0001#2#chr1` |
+| `>HG002#1#chr1`, `>HG002#2#chr1` | 2 (from headers) | the input | `>product_0000_ref#0#chr1`, `>product_0000#2#chr1` ([why](#reference-sample-above-ploidy-1)) |
 
 Plain input contig names that appear twice are an error, since the output names would not be unique.
 
@@ -246,9 +253,9 @@ convention.
 
 ## Truth VCF
 
-`--vcf` writes a multi-sample `variants.vcf` with respect to the unmodified input (i.e. `product_0000`, or the first haplotype when ploidy >1).
+`--vcf` writes a multi-sample `variants.vcf` with respect to the unmodified input (i.e. `product_0000`, or its first haplotype when ploidy >1).
 
-- `#CHROM` is the reference's PanSN name (`product_0000#0#chr1`).
+- `#CHROM` is the reference's PanSN name (`product_0000#0#chr1`; `product_0000_ref#0#chr1` above ploidy 1).
 - Each product is listed as a sample column with a genotype (`0` = reference, `1`, `2`... = ALT number; phased genotypes for ploidy above one, e.g. `0|1`).
 - Alleles are real sequence, not symbolic
 - SNPs are bare, ins/del are anchored on the preceding base (on the following base when the variant is at the first base of a contig), inv replaces its region, and dup/cnv are written as the extra copies inserted after the anchor base (as pggb reports a repeat; `SVLEN` is the bases added, `CN` the total copy number). Types are also in INFO (`SVTYPE`, `SVLEN`, `END`, `CN`), plus `AC`, `AF`, `AN`, `NS` and the nesting level `LV` (and `PS`, the parent id).
@@ -292,11 +299,8 @@ Options:
       --allow_overwrite
           Allow writing into an output directory that already has files in it
 
-      --drop_input
-          Do not emit the input sequence, only the products
-
       --vcf
-          Also write one multi-sample truth VCF (variants.vcf; the input is the reference, so not with --drop_input)
+          Also write one multi-sample truth VCF (variants.vcf; the unmodified input is the reference)
 
       --pggb
           Write every output into one multi-sample FASTA (pggb.fa) for pggb, instead of per-product FASTAs (unless --cactus is also given)

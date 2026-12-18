@@ -20,7 +20,7 @@ stream it -> `io.rs` FASTA read/write -> `truth.rs` resolved catalogue, products
 
 ## Settled rules
 - Input must be .fasta/.fna/.fa. N stretches are left alone (variants are never placed over N).
-- Input genome is output by default (`--drop_input` for products only). Same seed + inputs = identical output.
+- Input genome is always output as `product_0000` (the reference). Same seed + inputs = identical output.
 - All random choices are drawn once into a plan; every product is a subset of it (variant positions are stable
   across products). Don't draw randomness per product.
 - Fixed-size types warn and carry on rather than fail (snp is always 1 bp, `copies` only applies to cnv, dup is always 2).
@@ -37,6 +37,7 @@ stream it -> `io.rs` FASTA read/write -> `truth.rs` resolved catalogue, products
 - variants.bed (original-reference coordinates) is always written
 - a VCF per product is opt-in via the plain flag `--vcf` and never written for the unmodified `product_0000`
 - `--cactus` adds a Cactus v4 seqfile. Per the current (v4) Cactus docs (doc/pangenome.md, "Sample Names"), a haploid sample/reference is just the name; diploid/polyploid samples are `SAMPLE#HAPLOTYPE` (`product_0001#1`, `product_0001#2`), one seqfile line and one FASTA per haplotype. The old `SAMPLE.HAPLOTYPE` form is only a deprecated backward-compat reading, so don't use it.
+- Above ploidy 1 the reference's haplotype 1 is the haploid sample `product_0000_ref` (header `product_0000_ref#0#contig`, seqfile name, `--reference`, pggb `-V`, VCF `#CHROM`); its other haplotypes stay `product_0000#2`... (Cactus: reference is haploid and no other sample may be prefixed by its name). Ploidy 1 unchanged.
 - Ploidy above 1 writes one FASTA per haplotype, `product_NNNN_hH.fa` (ploidy 1 stays `product_NNNN.fa`); pggb.fa holds everything
 - `--plot` (opt-in, plain flag) writes `plots/<product>[_hH].svg`, one per haplotype (input haplotype on x, product haplotype on y), origin bottom-left; `--truth_overlay` implies it and shades only the variants that product carries; plot length limit is checked up front.
 - `--zip` BGZF-compresses every FASTA written

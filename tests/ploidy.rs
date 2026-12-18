@@ -49,7 +49,8 @@ fn pansn_input_and_matching_ploidy_agree() {
     let out = tmp("agree");
     let r = run(&ex("panSN_input.fasta"), &["--ploidy", "2"], &out);
     assert!(r.status.success(), "{}", stderr(&r));
-    assert_eq!(headers(&out.join("product_0000_h1.fa")), ["product_0000#1#chr1"]);
+    // haplotype 1 of the reference is the haploid sample product_0000_ref; the rest keep the product name
+    assert_eq!(headers(&out.join("product_0000_h1.fa")), ["product_0000_ref#0#chr1"]);
     assert_eq!(headers(&out.join("product_0000_h2.fa")), ["product_0000#2#chr1"]);
     std::fs::remove_dir_all(&out).unwrap();
 }
@@ -95,10 +96,10 @@ fn cactus_seqfile_has_one_line_per_haplotype_file() {
     assert!(r.status.success(), "{}", stderr(&r));
     let sf = std::fs::read_to_string(out.join("cactus_seqfile.txt")).unwrap();
     let first: Vec<&str> = sf.lines().next().unwrap().split('\t').collect();
-    assert_eq!(first[0], "product_0000#1");
+    assert_eq!(first[0], "product_0000_ref");
     assert!(first[1].ends_with("product_0000_h1.fa"));
-    assert!(sf.contains("product_0001#2\t"));
-    assert!(std::fs::read_to_string(out.join("mangle.log")).unwrap().contains("--reference product_0000#1"));
+    assert!(sf.contains("product_0000#2\t") && sf.contains("product_0001#1\t") && sf.contains("product_0001#2\t"));
+    assert!(std::fs::read_to_string(out.join("mangle.log")).unwrap().contains("--reference product_0000_ref "));
     std::fs::remove_dir_all(&out).unwrap();
 }
 
@@ -219,9 +220,12 @@ fn pggb_holds_every_haplotype_of_every_product() {
     let h = headers(&out.join("pggb.fa"));
     // variant_spec.csv -> product_0000 plus its products, each with both haplotypes
     assert!(h.len() >= 4 && h.len().is_multiple_of(2));
-    assert!(h.contains(&"product_0000#1#chr1".to_string()) && h.contains(&"product_0000#2#chr1".to_string()));
-    let products = h.iter().map(|x| x.split('#').next().unwrap()).collect::<std::collections::BTreeSet<_>>().len();
+    assert!(h.contains(&"product_0000_ref#0#chr1".to_string()) && h.contains(&"product_0000#2#chr1".to_string()));
+    assert!(!h.contains(&"product_0000#1#chr1".to_string()));
+    // product_0000_ref counts with product_0000, and `-V` names it
+    let products = h.iter().map(|x| x.split('#').next().unwrap().trim_end_matches("_ref")).collect::<std::collections::BTreeSet<_>>().len();
     assert_eq!(h.len(), products * 2);
+    assert!(std::fs::read_to_string(out.join("mangle.log")).unwrap().contains("-V product_0000_ref"));
     std::fs::remove_dir_all(&out).unwrap();
 }
 

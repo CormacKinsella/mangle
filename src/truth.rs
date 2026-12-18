@@ -66,7 +66,8 @@ pub fn write_vcf(w: &mut impl Write, plan: &Plan, refs: &Reference, sets: &[OutS
             anyhow::bail!("the VCF is written against haplotype {ref_hap}, which has no contig '{name}'");
         }
     }
-    let chrom = |c: usize| format!("{}#{}#{}", ref_name, ref_hap, refs.contigs[c]);
+    // above ploidy 1 the reference haplotype is the haploid sample `product_0000_ref`, as in the pggb/cactus inputs
+    let chrom = |c: usize| if haps.len() > 1 { format!("{ref_name}_ref#0#{}", refs.contigs[c]) } else { format!("{ref_name}#{ref_hap}#{}", refs.contigs[c]) };
     writeln!(w, "##fileformat=VCFv4.2")?;
     for (c, s) in refs.seqs.iter().enumerate().filter(|(c, _)| refs.haps[*c] == ref_hap) {
         writeln!(w, "##contig=<ID={},length={}>", chrom(c), s.len())?;
