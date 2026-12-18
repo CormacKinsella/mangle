@@ -52,7 +52,7 @@ Re-run the `cargo install` line after changing the source to update the installe
 ### Prebuilt binary and container
 Each release tag has a Linux x86-64 binary on the GitHub Releases page (needs glibc 2.35 or newer; otherwise build from source) and a container for pipelines such as Nextflow:
 ```
-docker pull ghcr.io/cormackinsella/mangle:0.2.0
+docker pull ghcr.io/cormackinsella/mangle:0.2.1
 ```
 Pin an exact version rather than `latest` so runs are reproducible.
 
